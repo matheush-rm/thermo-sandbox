@@ -1279,6 +1279,12 @@ function drawLoupe(){
   const dx=(x0-cx+h)*cs,dy=(y0-cy+h)*cs,dw=(x1-x0)*cs,dh=(y1-y0)*cs,k=ovW/W;
   lx.imageSmoothingEnabled=false;lx.drawImage(cv,x0,y0,x1-x0,y1-y0,dx,dy,dw,dh);
   lx.imageSmoothingEnabled=true;lx.drawImage(ov,x0*k,y0*k,(x1-x0)*k,(y1-y0)*k,dx,dy,dw,dh);
+  if(cs>=6*d){const r=cs*.34;lx.lineWidth=Math.max(cs*.08,d); // espiras: ⊙ sai / ⊗ entra; acesas com corrente
+    for(let y=y0;y<y1;y++)for(let x=x0;x<x1;x++){const j=y*W+x,mt=mat[j];if(mt!==ESPO&&mt!==ESPX)continue;
+      const X=(x-cx+h+.5)*cs,Y=(y-cy+h+.5)*cs;lx.strokeStyle=IzC[j]!==0?'rgba(255,238,150,.95)':'rgba(255,226,200,.55)';
+      lx.beginPath();lx.arc(X,Y,r,0,6.2832);lx.stroke();
+      if(mt===ESPO){lx.fillStyle=lx.strokeStyle;lx.beginPath();lx.arc(X,Y,r*.3,0,6.2832);lx.fill();}
+      else{const q=r*.6;lx.beginPath();lx.moveTo(X-q,Y-q);lx.lineTo(X+q,Y+q);lx.moveTo(X+q,Y-q);lx.lineTo(X-q,Y+q);lx.stroke();}}}
   if(cs>=7*d){lx.strokeStyle='rgba(255,255,255,.07)';lx.lineWidth=1;lx.beginPath(); // grade de células
     for(let j=1;j<n;j++){const p=Math.round(j*cs)+.5;lx.moveTo(p,0);lx.lineTo(p,S);lx.moveTo(0,p);lx.lineTo(S,p);}lx.stroke();}
   const c0=h*cs,c1=c0+cs,m=S/2;
