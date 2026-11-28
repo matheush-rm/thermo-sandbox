@@ -443,7 +443,7 @@ function mechStats(){if(!bodies.length)return '';
   return '<span>peças <b>'+bodies.length+'</b></span>'+(best?'<span>eixo <b>'+(best.w*60/(2*Math.PI)).toFixed(0)+'</b> rpm</span>':'')+
     (Math.abs(pFlu)>1?'<span>fluido→peças <b>'+fmtW(pFlu)+'</b></span>':'')+(Math.abs(pEle)>1?'<span>elétrica <b>'+fmtW(pEle)+'</b></span>':'');}
 // diagrama indicador (P × posição do pistão) no canto: área do laço = trabalho por ciclo; compara com Carnot
-let indShow=true;try{indShow=localStorage.getItem('mechInd')!=='0';}catch(e){}
+let indShow=false;try{indShow=localStorage.getItem('mechInd')==='1';}catch(e){}
 function mechIndicator(oc,sx,sy,d){
   if(!indShow||!genRefs||ind.length<30||!BY.has(genRefs.pis.id))return;
   const X0=118*sx,Y0=6*sy,Wd=76*sx,Hd=48*sy;
