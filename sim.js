@@ -370,8 +370,8 @@ function heatStep(){
     const y=odd?yy:H-1-yy,row=y*W;
     for(let x=0;x<W;x++){
       const i=row+x,mi=mat[i],a=kc[mi],Ci=capOf(i,mi);
-      if(x<W-1) xfer(i,i+1,mi,a,Ci,tkN&&tkM[i]!==tkM[i+1]?TK_HEAT:1);
-      if(y<H-1) xfer(i,i+W,mi,a,Ci,tkN&&tkM[i]!==tkM[i+W]?TK_HEAT:1);
+      if(x<W-1) xfer(i,i+1,mi,a,Ci,tkN&&tkM[i]!==tkM[i+1]?tkHF(i,i+1):1);
+      if(y<H-1) xfer(i,i+W,mi,a,Ci,tkN&&tkM[i]!==tkM[i+W]?tkHF(i,i+W):1);
     }
   }
   for(let x=0;x<W;x++){T[x+(H-1)*W]=293.15; if(lid||x===0||x===W-1) T[x]=293.15;}
