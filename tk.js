@@ -50,7 +50,7 @@ function tkGrab(cx,cy){
   for(let dy=-r;dy<=r;dy++)for(let dx=-r;dx<=r;dx++){
     if(!brushSq&&dx*dx+dy*dy>r2) continue;
     const x=cx+dx,y=cy+dy; if(x<1||x>W-2||y<1||y>H-2) continue;
-    const i=y*W+x,m=mat[i]; if(m===AR||kind[m]===FIX) continue;
+    const i=y*W+x,m=mat[i]; if(m===AR||kind[m]===FIX||bod[i]) continue; // peça rígida: só se move inteira (mech.js)
     tkM[i]=1;tkL[tkN++]=i;pvx[i]=0;pvy[i]=0;
   }
   tkVX=0;tkVY=0;if(tkN)tkCentroid();
@@ -70,7 +70,7 @@ function tkPull(cx,cy){
       if(d0<.6) continue;
       let best=-1,bs=d0-.5;
       for(let n=0;n<8;n++){const q=p+TK_NB[n],qx=q%W,qy=(q/W)|0;
-        if(qx<1||qx>W-2||qy<1||qy>H-2||tkM[q]||kind[mat[q]]===FIX) continue;
+        if(qx<1||qx>W-2||qy<1||qy>H-2||tkM[q]||kind[mat[q]]===FIX||bod[q]) continue;
         if(n>=4&&kind[mat[p+(n&1?1:-1)]]===FIX&&kind[mat[p+(n<6?-W:W)]]===FIX) continue; // não corta quina entre fixos
         const dx=qx+.5-X,dy=qy+.5-Y,sc=dx*dx+dy*dy+rnd()*TK_JIT;
         if(sc<bs){bs=sc;best=q;}}

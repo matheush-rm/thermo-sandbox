@@ -44,7 +44,7 @@ function airStep(){
   aBlk.fill(0);aGas.fill(0);aDen.fill(0);aRho.fill(0);aQ.fill(0);aBg.fill(0);
   for(let i=0;i<N;i++){
     const m=mat[i],k=kind[m],c=AF[i];
-    if(k===FIX||tkM[i]){aBlk[c]=1;continue;} // campo da telecinese: obstáculo rígido para o ar
+    if(k===FIX||tkM[i]||bod[i]){aBlk[c]=1;continue;} // campo da telecinese e peças rígidas (mech.js): obstáculo para o ar
     if(k===GAS){aGas[c]++;aRho[c]+=gd[i];const t0=tOld[i];if(t0>1){let r=(T[i]-t0)/t0;if(r>3)r=3;else if(r<-.5)r=-.5;aQ[c]+=r;}}
     else aDen[c]++;
   }
@@ -138,7 +138,7 @@ function airStep(){
       if(!aGas[c]&&c>=AW&&aGas[c-AW]&&kind[mat[i-W]]===GAS) c-=AW;
       if(!aAct[c]) continue;
       const m=mat[i],k=kind[m];
-      if(k===FIX) continue;
+      if(k===FIX||bod[i]) continue;
       if(k===GAS){const r=aCmp[c];if(r>1e-7||r<-1e-7){ // aCmp = (p₂/p₁)^((γ−1)/γ)−1 do ar; outros γ: reescala o expoente
         let t=T[i]*(gexp[m]===GX_AIR?1+r:Math.pow(1+r,gexp[m]/GX_AIR));T[i]=t>6000?6000:t<2?2:t;}}
       if(mv[i]===stamp) continue;
@@ -269,7 +269,7 @@ function flyStep(){
     for(let x=1;x<W-1;x++){let i=row+x;
       let vx=pvx[i],vy=pvy[i]; if(vx===0&&vy===0) continue;
       const m=mat[i],k=kind[m];
-      if(k===GAS||k===FIX){pvx[i]=0;pvy[i]=0;continue;}
+      if(k===GAS||k===FIX||bod[i]){pvx[i]=0;pvy[i]=0;continue;}
       if(mv[i]===stamp) continue;
       vx+=gfx[i];vy+=g+gfy[i];vx*=.97;vy*=.97; // + gravidade local (grav.js)
       const s=Math.abs(vx)>Math.abs(vy)?Math.abs(vx):Math.abs(vy);

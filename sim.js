@@ -12,6 +12,7 @@ const ERASE=100,HEAT=101,COOL=102,CHGP=103,CHGN=104,FLIP=105,SPARK=106,WIND=107,
 const isWall=m=>m===PAREDE||m===BEDROCK; // indestrutíveis: nada atravessa; bedrock só sai com a borracha
 const GRAVT=120; // ferramenta Gravidade (grav.js)
 const TKT=121; // ferramenta Telecinese (tk.js)
+const MECHT=122,JNTT=123; // ferramentas Peça e Junta (mech.js)
 const CONT={[GRAVT]:1,[TKT]:1,[HEAT]:1,[COOL]:1,[CHGP]:1,[CHGN]:1,[SPARK]:1,[CYCL]:1}; // ferramentas aplicadas continuamente
 
 // hi/lo: [tipo(1 const,2 ebulição C-C,3 Clapeyron linear), T0(K), Lm(J/mol) ou dT/dP, destino, latente(K eq.), Tcrítica]
@@ -199,7 +200,7 @@ function convert(i,to){
   }
 }
 // a borda da telecinese é parede: nada troca de lado (tk.js move o campo com swapRaw)
-function swap(i,j){if(tkN&&tkM[i]!==tkM[j])return;swapRaw(i,j);}
+function swap(i,j){if((tkN&&tkM[i]!==tkM[j])||bod[i]||bod[j])return;swapRaw(i,j);} // peça rígida (mech.js) só se move inteira
 function swapRaw(i,j){
   let t=mat[i];mat[i]=mat[j];mat[j]=t;
   t=shade[i];shade[i]=shade[j];shade[j]=t;
@@ -226,7 +227,7 @@ function moveStep(){
     const row=y*W,ltr=rnd()<.5;
     for(let xx=1;xx<W-1;xx++){
       const x=ltr?xx:W-1-xx,i=row+x;
-      if(mv[i]===stamp) continue;
+      if(mv[i]===stamp||bod[i]) continue; // célula de peça rígida: move em mechStep
       if(gLoc[i]&&gravMove(i,x,y)) continue; // gravidade local (grav.js)
       const m=mat[i],k=kind[m];
       if(k===FIX) continue;
@@ -290,7 +291,7 @@ function moveStep(){
 function pressureStep(){
   const hg=0.5*G0*gm*DX;
   for(let i=0;i<N;i++){
-    if(kind[mat[i]]===FIX){vis[i]=3;Pn[i]=0;rhoA[i]=0;}
+    if(kind[mat[i]]===FIX||bod[i]){vis[i]=3;Pn[i]=0;rhoA[i]=0;} // peça rígida (mech.js) também sela
     else{vis[i]=0;rhoA[i]=pvx[i]||pvy[i]?0:densOf(i);} // matéria em voo (queda livre) não pesa na coluna
   }
   let qh=0,qt=0;
@@ -301,12 +302,18 @@ function pressureStep(){
     if(vis[s]!==0) continue;
     const start=qt; vis[s]=2; Pn[s]=0; q[qt++]=s;
     qt=bfs(start,qt,2,hg);
-    let gasN=0,snT=0,sumHg=0,cnt=0,sumPrev=0,liqN=0,sumDT=0;
+    let gasN=0,snT=0,sumHg=0,cnt=0,sumPrev=0,liqN=0,sumDT=0,ev=0;
     for(let a=start;a<qt;a++){
       const i=q[a],m=mat[i],k=kind[m],h=Pn[i];
       if(P[i]>0){sumPrev+=P[i]-h;cnt++;}
       if(k===GAS){gasN++;snT+=gd[i]/molar[m]*T[i];sumHg+=h;}
       else if(k===LIQ){liqN++;sumDT+=bkA[m]*(T[i]-tOld[i]);}
+      ev+=mEv[i];
+    }
+    if(ev&&gasN){ // peça (mech.js) mudou o volume de gás da região: isentrópico T·(V₁/V₂)^(γ−1) → trabalho P·dV
+      const r=(gasN+ev)/gasN;snT=0;
+      for(let a=start;a<qt;a++){const i=q[a],m=mat[i];if(kind[m]!==GAS)continue;
+        let t=T[i]*Math.pow(r>.05?r:.05,gexp[m]/(1-gexp[m]));T[i]=t<2?2:t>6000?6000:t;snT+=gd[i]/molar[m]*T[i];}
     }
     let base;
     if(gasN>0) base=(RG*snT-sumHg)/gasN;                 // gás ideal, conserva mols
@@ -326,6 +333,7 @@ function pressureStep(){
     }
     pp[i]=p; tOld[i]=T[i];
   }
+  if(bodies.length) mEv.fill(0);
   const t=P;P=Pn;Pn=t;
 }
 // Gravidade local via diferença de potencial gHp (grav.js). Fila dupla: no campo de uma massa (gLoc), gás e matéria em voo vão
@@ -543,7 +551,12 @@ function stateStep(){
       if(lt){
         const th=lt===1?loT[m]:lt===2?tb(loT[m],loLm[m],loCap[m],p):loT[m]+loLm[m]*(p-PATM);
         const t=T[i];
-        if(t<th){const l=lat[i]-(th-t);T[i]=th;if(-l>=loL[m]){convert(i,loTo[m]);continue;}lat[i]=l;}
+        if(t<th){const l=lat[i]-(th-t);T[i]=th;if(-l>=loL[m]){
+            // gás → líquido conserva massa: célula nova de vapor carrega STEAM_MASS do líquido, então vapor rarefeito
+            // vira líquido só com chance gd/(ρ·STEAM_MASS); senão a massa condensa e some do gás (região selada reequilibra)
+            const to=loTo[m];
+            if(k===GAS&&kind[to]===LIQ){const qq=gd[i]/(rho0[to]*STEAM_MASS);if(qq<1&&rnd()>=qq){lat[i]=0;gd[i]*=1e-3;continue;}}
+            convert(i,to);continue;}lat[i]=l;}
         else if(lat[i]<0){const dd=Math.min(-lat[i],t-th);lat[i]+=dd;T[i]-=dd;}
       }
     }
@@ -559,7 +572,8 @@ let brush=4,tool=AGUA,tool2=ERASE,drawing=false,erasing=false,shiftKey=false,cur
 let brushSq=false; // pincel quadrado
 function paintAt(cx,cy,tl){
   if(tl===GRAVT){gravPaint(cx,cy,shiftKey);return;}
-  if(tl===TKT) return; // puxão em tkPull (loop)
+  if(tl===TKT||tl===JNTT) return; // puxão em tkPull (loop); junta: clique em mechJointDown
+  if(tl===MECHT){mechPaint(cx,cy);return;}
   if(tl===CYCL){airCyclone(cx,cy,shiftKey);return;} if(tl===WIND){airWind(cx,cy);return;}
   const r=brush,r2=r*r+r*.8;
   for(let dy=-r;dy<=r;dy++)for(let dx=-r;dx<=r;dx++){
@@ -572,7 +586,7 @@ function paintAt(cx,cy,tl){
 // aplica ferramenta/material numa célula; solid: ignora preenchimento aleatório (formas, balde)
 function paintCell(i,tl,solid){
     const cm=mat[i];
-    if(cm===PAREDE||tl===WIND||tl===CYCL||tl===GRAVT||tl===TKT) return;
+    if(cm===PAREDE||tl===WIND||tl===CYCL||tl===GRAVT||tl===TKT||tl===MECHT||tl===JNTT) return;
     if(cm===BEDROCK&&tl!==ERASE) return; // só a borracha remove
     if(tl===ERASE){ if(cm!==AR) setCell(i,AR,293.15); else chg[i]=0; return; }
     if(tl===CHGP||tl===CHGN){ if(!srcA[cm]) chg[i]+=tl===CHGP?qAmt:-qAmt; return; }
@@ -630,7 +644,7 @@ function rectM(x0,y0,x1,y1,m,t){for(let y=y0;y<=y1;y++)for(let x=x0;x<=x1;x++){i
 function boxM(x0,y0,x1,y1,th,m){rectM(x0,y0,x1,y0+th-1,m);rectM(x0,y1-th+1,x1,y1,m);rectM(x0,y0,x0+th-1,y1,m);rectM(x1-th+1,y0,x1,y1,m);}
 function magRect(x0,y0,x1,y1,d){rectM(x0,y0,x1,y1,IMA);for(let y=y0;y<=y1;y++)for(let x=x0;x<=x1;x++)magnetize(y*W+x,d);}
 function clearAll(){
-  tkClear(); P.fill(PATM); emReset(); airReset(); gravReset(); radReset(); rA.fill(0); bu.fill(0); cmp.fill(0); dAcc.fill(0);
+  tkClear(); mechReset(); P.fill(PATM); emReset(); airReset(); gravReset(); radReset(); rA.fill(0); bu.fill(0); cmp.fill(0); dAcc.fill(0);
   for(let i=0;i<N;i++) setCell(i,AR,293.15);
   for(let x=0;x<W;x++){setCell(x+(H-1)*W,PAREDE,293.15); if(lid) setCell(x,PAREDE,293.15);}
   for(let y=0;y<H;y++){setCell(y*W,PAREDE,293.15);setCell(y*W+W-1,PAREDE,293.15);}
@@ -926,6 +940,7 @@ function render(){
     }else if(io>.03){c=blend(c,PLC,io>1?1:io); if(io>.2&&plasmaN<plasmaL.length) plasmaL[plasmaN++]=i;}
     u32[i]=c;
   }
+  mechRender(u32); // peças do fundo (mech.js), atrás do gás
   gravPost(u32); // vista de gravidade + lente do buraco negro (grav.js)
   ctx.putImageData(img,0,0);
   cntP=cnt; maxT=mt; maxG=mg;
@@ -1046,7 +1061,7 @@ const GROUPS=[
  ['Vida',[VIDA,VIDAM]],
  ['Radiação',[U235,PU239,UNAT,AMBE,RADIO,COBALTO,CESIO,GRAFITE,BORO,CHUMBO,PFIS,CORIO,RADONIO]],
  ['Explosivos',[C4,NITRO,HNO3]],
- ['Ferramentas',[ERASE,HEAT,COOL,CHGP,CHGN,FLIP,SPARK,WIND,CYCL,GRAVT,TKT]]
+ ['Ferramentas',[ERASE,HEAT,COOL,CHGP,CHGN,FLIP,SPARK,WIND,CYCL,GRAVT,TKT,MECHT,JNTT]]
 ];
 const SUB={[ERASE]:'',[BEDROCK]:'indestrutível',[HEAT]:'+Q',[COOL]:'−Q',[RESIST]:'aquecedor',[FOGO]:'~1100 °C',[VAPOR]:'gás',[HELIO]:'gás',[NEON]:'brilha',
   [COBRE]:'6·10⁷ S/m',[NICROMO]:'9·10⁵ S/m',[FONTEP]:'+V/2',[FONTEN]:'−V/2',[TERRA]:'0 V',[IMA]:'1,2 T',[ESPO]:'fio saindo',[ESPX]:'fio entrando',[LIMALHA]:'ferromag.',
@@ -1054,6 +1069,11 @@ const SUB={[ERASE]:'',[BEDROCK]:'indestrutível',[HEAT]:'+Q',[COOL]:'−Q',[RESI
 const NAMES={[ERASE]:'Borracha',[HEAT]:'Aquecer',[COOL]:'Resfriar',[CHGP]:'Carga +',[CHGN]:'Carga −',[FLIP]:'Inverter polo',[SPARK]:'Faísca',[WIND]:'Vento',[CYCL]:'Ciclone'};
 NAMES[GRAVT]='Gravidade';SUB[GRAVT]='massa';
 NAMES[TKT]='Telecinese';SUB[TKT]='campo';
+NAMES[MECHT]='Peça';SUB[MECHT]='corpo rígido';NAMES[JNTT]='Junta';SUB[JNTT]='eixo/pino/guia';
+DESC[MECHT]='pinte sobre sólidos para uni-los numa peça rígida (move e gira inteira; empurra fluidos; pressão faz força) · traço que toca uma peça soma a ela · camada Fundo (painel Mecânica): só massa, passa por trás das outras · Shift = desmontar';
+DESC[JNTT]='clique numa peça: eixo (gira em torno do ponto) · pino (liga 2 peças onde se tocam) · guia (arraste: trilho reto) · solda (prende 2 peças) · remover — modo no painel Mecânica';
+IC[MECHT]='<svg viewBox="0 0 32 32"><rect x="6" y="9" width="20" height="14" rx="2" fill="#5a6372" stroke="#c9d1e0" stroke-width="1.6" transform="rotate(-14 16 16)"/><path d="M8 26c3 2 9 3 15 0" stroke="#4cc3ff" stroke-width="1.6" fill="none" stroke-linecap="round"/><path d="M21 24.5l2.4 1.2-1 2.2" stroke="#4cc3ff" stroke-width="1.6" fill="none" stroke-linecap="round"/></svg>';
+IC[JNTT]='<svg viewBox="0 0 32 32"><circle cx="16" cy="16" r="11" fill="none" stroke="#8c96a8" stroke-width="2.2"/><path d="M16 16L26 9" stroke="#c9d1e0" stroke-width="3" stroke-linecap="round"/><circle cx="16" cy="16" r="3.6" fill="#e6eaf2" stroke="#222" stroke-width="1.4"/><circle cx="25" cy="9.6" r="2.4" fill="#ffd166" stroke="#222" stroke-width="1.2"/></svg>';
 DESC[TKT]='segure para prender a matéria não fixa do pincel e puxá-la ao cursor (bolha fluida, passa por frestas) · dentro nada decai (T, carga, ionização, atividade); reações seguem com a energia contida; radiação e campos E/B não atravessam; só troca calor por toque na borda · soltar libera (com o embalo e a energia acumulada)';
 IC[TKT]='<svg viewBox="0 0 32 32"><circle cx="16" cy="16" r="12" fill="rgba(178,128,255,.16)" stroke="#b78cff" stroke-width="1.6" stroke-dasharray="3 2.4"/><path d="M10 7.5c-3 2-4.5 5-4.5 8.5M22 24.5c3-2 4.5-5 4.5-8.5" stroke="#e2ccff" stroke-width="1.4" fill="none" stroke-linecap="round"/><rect x="12" y="14" width="4" height="4" fill="#dcb874"/><rect x="16" y="14" width="4" height="4" fill="#2f7be0"/><rect x="14" y="10" width="4" height="4" fill="#ff6a1a"/><rect x="14" y="18" width="4" height="4" fill="#8794a6"/></svg>';
 DESC[GRAVT]='segure para aumentar a massa local (×1,07/quadro, g = GM/r²); Shift diminui · r_s = 2GM/c² ≥ 5 cm → buraco negro';
@@ -1262,7 +1282,7 @@ function drawLoupe(){
   if(cs>=7*d){lx.strokeStyle='rgba(255,255,255,.07)';lx.lineWidth=1;lx.beginPath(); // grade de células
     for(let j=1;j<n;j++){const p=Math.round(j*cs)+.5;lx.moveTo(p,0);lx.lineTo(p,S);lx.moveTo(0,p);lx.lineTo(S,p);}lx.stroke();}
   const c0=h*cs,c1=c0+cs,m=S/2;
-  if(isFree()||drawMode==='rectO'||tool===TKT||tool2===TKT){const r=(brush+.5)*cs; // alcance do pincel
+  if(isFree()||drawMode==='rectO'||tool===TKT||tool2===TKT||tool===MECHT||tool2===MECHT){const r=(brush+.5)*cs; // alcance do pincel
     lx.strokeStyle='rgba(255,255,255,.45)';lx.lineWidth=d;lx.setLineDash([4*d,4*d]);lx.beginPath();
     if(brushSq)lx.rect(m-r,m-r,2*r,2*r);else lx.arc(m,m,Math.sqrt(brush*brush+brush*.8)*cs+cs*.5,0,6.2832);lx.stroke();lx.setLineDash([]);}
   // mira: linhas até a célula + contorno exato dela
@@ -1295,7 +1315,7 @@ function updRuler(){
 const isFree=()=>drawMode==='free'||drawMode==='sq';
 function cellOf(e){const r=cv.getBoundingClientRect();return [Math.floor((e.clientX-r.left)/r.width*W),Math.floor((e.clientY-r.top)/r.height*H),r];}
 function updBrush(e){const [x,y,r]=cellOf(e),sr=stage.getBoundingClientRect();const s=(brush*2+1)/W*r.width;
-  brushEl.style.display='block';brushEl.style.borderRadius=drawMode==='sq'?'2px':'50%';brushEl.style.width=brushEl.style.height=(isFree()||drawMode==='rectO'||tool===TKT||tool2===TKT?s:Math.max(8,r.width/W))+'px';
+  brushEl.style.display='block';brushEl.style.borderRadius=drawMode==='sq'?'2px':'50%';brushEl.style.width=brushEl.style.height=(isFree()||drawMode==='rectO'||tool===TKT||tool2===TKT||tool===MECHT||tool2===MECHT?s:Math.max(8,r.width/W))+'px';
   brushEl.style.left=(e.clientX-sr.left)+'px';brushEl.style.top=(e.clientY-sr.top)+'px';
   curX=x;curY=y;hoverI=(x>=0&&x<W&&y>=0&&y<H)?y*W+x:-1;}
 stage.addEventListener('contextmenu',e=>e.preventDefault());
@@ -1322,6 +1342,8 @@ stage.addEventListener('pointerdown',e=>{stage.setPointerCapture(e.pointerId);up
   strokeId=strokeId>=65535?1:strokeId+1;pushUndo();
   const tl=erasing?tool2:tool;
   if(tl===TKT){tkGrab(curX,curY);drawing=true;return;} // ignora modo de desenho: campo sempre = pincel
+  if(tl===JNTT){mechJointDown(curX,curY);drawing=true;return;}
+  if(tl===MECHT){mechUnb=shiftKey;mechPaint(curX,curY);drawing=true;return;} // pincel livre sempre
   if(drawMode==='fill'){bucket(curX,curY,tl);return;}
   drawing=true;
   if(!isFree()){shapePrev={md:drawMode,x0:curX,y0:curY,x1:curX,y1:curY,cx:curX,cy:curY,ow:shiftKey};return;}
@@ -1330,13 +1352,14 @@ stage.addEventListener('pointermove',e=>{
   if(e.pointerType==='touch'&&touchMove(e))return;
   updBrush(e);shiftKey=e.shiftKey;
   if(shapePrev){shapePrev.cx=curX;shapePrev.cy=curY;constrainShape();return;}
-  if(drawing){const tl=erasing?tool2:tool;if(!CONT[tl])paintLine(lastX,lastY,curX,curY,tl);lastX=curX;lastY=curY;}});
+  if(drawing){const tl=erasing?tool2:tool;if(!CONT[tl]&&tl!==JNTT)paintLine(lastX,lastY,curX,curY,tl);lastX=curX;lastY=curY;}});
 // Shift durante arrasto: linha só horiz./vert.; retângulo/elipse quadrado/círculo. Sobrescrever em formas = Shift no clique inicial
 function constrainShape(){const sp=shapePrev;if(!sp)return;let dx=sp.cx-sp.x0,dy=sp.cy-sp.y0;
   if(shiftKey){if(sp.md==='line'){if(Math.abs(dx)>=Math.abs(dy))dy=0;else dx=0;}
     else{const d=Math.max(Math.abs(dx),Math.abs(dy));dx=(dx<0?-1:1)*d;dy=(dy<0?-1:1)*d;}}
   sp.x1=sp.x0+dx;sp.y1=sp.y0+dy;}
-const endDraw=()=>{tkRelease();if(shapePrev){const sp=shapePrev;shapePrev=null;const sk=shiftKey;shiftKey=sp.ow;paintShape(sp.md,sp.x0,sp.y0,sp.x1,sp.y1,erasing?tool2:tool);shiftKey=sk;}drawing=false;};
+let mechUnb=false;
+const endDraw=()=>{tkRelease();if(drawing){const tl=erasing?tool2:tool;if(tl===MECHT)mechEndStroke(mechUnb);else if(tl===JNTT)mechJointUp(curX,curY);}if(shapePrev){const sp=shapePrev;shapePrev=null;const sk=shiftKey;shiftKey=sp.ow;paintShape(sp.md,sp.x0,sp.y0,sp.x1,sp.y1,erasing?tool2:tool);shiftKey=sk;}drawing=false;};
 const endPtr=e=>{if(e.pointerType==='touch'&&touchUp(e))return;endDraw();};
 stage.addEventListener('pointerup',endPtr);stage.addEventListener('pointercancel',endPtr);
 stage.addEventListener('pointerleave',()=>{brushEl.style.display='none';hoverI=-1;});
@@ -1378,11 +1401,13 @@ function updReadout(){
     if(C){h+=kv('bobina','≈ '+Math.round(C.cells.length*ESP_N/2)+' voltas ('+C.cells.length+' trechos)');
       h+=kv('R bobina',si(C.R,'Ω'));
       if(C.ng!==2) h+=kv('terminais',C.ng===0?'nenhum: encoste cobre nas 2 pontas':C.ng===1?'só 1: falta ligar a outra ponta':C.ng+': ligue só 2 pontas');
-      else if(Math.abs(C.I)>1e-6){h+=kv('I no fio',fmtI(Math.abs(C.I)));h+=kv('aqui',(mat[i]===ESPX)===(C.I>0)?'⊗ entrando':'⊙ saindo');}
-      else h+=kv('I no fio','0 (sem tensão)');}
+      else{if(C.emf)h+=kv('fem induzida',si(Math.abs(C.emf),'V'));
+        if(Math.abs(C.I)>1e-6){h+=kv('I no fio',fmtI(Math.abs(C.I)));h+=kv('aqui',(mat[i]===ESPX)===(C.I>0)?'⊗ entrando':'⊙ saindo');}
+        else h+=kv('I no fio','0 (sem tensão)');}}
     else h+=kv('bobina','—');}
   if(m===IMA) h+=kv('M',mxA[i]||myA[i]?si(Math.hypot(mxA[i],myA[i]),'A/m')+' '+(myA[i]<0?'↑':myA[i]>0?'↓':mxA[i]>0?'→':'←'):'desmagnetizado');
   if(tkM[i]) h+=kv('telecinese','preso no campo');
+  h+=mechReadout(i);
   h+=gravReadout(i);
   h+=radReadout(i,m);
   h+=kv('posição',(x*DX).toFixed(1)+' m · prof. '+(y*DX).toFixed(1)+' m');
@@ -1391,11 +1416,11 @@ function updReadout(){
 
 
 // ================= histórico (desfazer/refazer) =================
-const snapArrs=()=>({mat,shade,life,T,tOld,pp,gd,lat,st,P,chg,ion,mxA,myA,Vf,ionL,rA,bu,dAcc}); // P é trocado com Pn → pegar referência atual
+const snapArrs=()=>({mat,shade,life,T,tOld,pp,gd,lat,st,P,chg,ion,mxA,myA,Vf,ionL,rA,bu,dAcc,bod}); // P é trocado com Pn → pegar referência atual
 const UNDO_MAX=20,undoS=[],redoS=[];
-function snapshot(){const o={lid,storm,grav:gravGet()},a=snapArrs();for(const k in a)o[k]=a[k].slice();return o;}
+function snapshot(){const o={lid,storm,grav:gravGet(),mech:mechGet()},a=snapArrs();for(const k in a)o[k]=a[k].slice();return o;}
 function restore(sn){tkClear();const a=snapArrs();for(const k in a)a[k].set(sn[k]);
-  lid=sn.lid;updLidBtn();setStorm(sn.storm);gravSet(sn.grav);IxC.fill(0);IyC.fill(0);coilClear();airReset();radReset();updHist();}
+  lid=sn.lid;updLidBtn();setStorm(sn.storm);gravSet(sn.grav);mechSet(sn.mech);IxC.fill(0);IyC.fill(0);coilClear();airReset();radReset();updHist();}
 function pushUndo(){undoS.push(snapshot());if(undoS.length>UNDO_MAX)undoS.shift();redoS.length=0;updHist();}
 function undo(){if(!undoS.length)return;redoS.push(snapshot());restore(undoS.pop());}
 function redo(){if(!redoS.length)return;undoS.push(snapshot());restore(redoS.pop());}
@@ -1411,7 +1436,7 @@ async function saveScene(){
   const a=snapArrs(),meta=[],bufs=[];
   for(const k in a){meta.push([k,a[k].constructor.name,a[k].length]);bufs.push(a[k]);}
   const set={};for(const id of SLIDERS)set[id]=+document.getElementById(id).value;
-  const hdr=new TextEncoder().encode(JSON.stringify({app:'camara',v:1,W,H,lid,storm,magDir,view,set,meta,air:airOn,blast:blastOn,grav:gravGet()}));
+  const hdr=new TextEncoder().encode(JSON.stringify({app:'camara',v:1,W,H,lid,storm,magDir,view,set,meta,air:airOn,blast:blastOn,grav:gravGet(),mech:mechGet()}));
   const raw=new Blob([new Uint32Array([hdr.length]),hdr,...bufs]);
   const gz=await new Response(raw.stream().pipeThrough(new CompressionStream('gzip'))).blob();
   download(gz,'camara-'+stampName()+'.camara');
@@ -1422,11 +1447,12 @@ async function loadScene(file){
     const buf=await new Response(file.stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
     const hl=new Uint32Array(buf.slice(0,4))[0],h=JSON.parse(new TextDecoder().decode(buf.slice(4,4+hl)));
     if(h.app!=='camara'||h.W!==W||h.H!==H)throw new Error('arquivo incompatível');
-    const a=snapArrs();let off=4+hl;const TY={Uint8Array,Float32Array,Float64Array};
+    const a=snapArrs();let off=4+hl;const TY={Uint8Array,Int16Array,Float32Array,Float64Array};
     pushUndo();tkClear();
     for(const [k,ty,len] of h.meta){const C=TY[ty],nb=len*C.BYTES_PER_ELEMENT;if(!a[k]||len!==N)throw new Error('campo '+k);
       a[k].set(new C(buf.slice(off,off+nb)));off+=nb;}
     for(let i=0;i<N;i++)if(mat[i]>=NM)mat[i]=AR;
+    if(!h.meta.some(x=>x[0]==='bod'))bod.fill(0);mechSet(h.mech);
     for(const id in h.set){const el=document.getElementById(id);if(el){el.value=h.set[id];el.oninput();}}
     lid=!!h.lid;updLidBtn();setStorm(!!h.storm);setView(h.view|0);setAir(h.air!==false);setBlast(h.blast!==false);airReset();radReset();gravSet(h.grav);
     magDir=h.magDir|0;poleEl.querySelectorAll('button').forEach(x=>x.classList.toggle('on',+x.dataset.d===magDir));
@@ -1452,14 +1478,14 @@ function stepOnce(){if(!paused)togglePause();simStep();magStep();}
 document.getElementById('bStep').onclick=stepOnce;
 updRuler();
 // loop
-function simStep(){gravStep();moveStep();flyStep();airStep();pressureStep();heatStep();stateStep();explodeStep();lifeStep();radStep();if(storm)weatherStep();tkHide();elecStep();tkShow();}
+function simStep(){gravStep();moveStep();flyStep();airStep();mechStep();pressureStep();heatStep();stateStep();explodeStep();lifeStep();radStep();if(storm)weatherStep();tkHide();elecStep();tkShow();}
 let last=performance.now(),fps=60,frameN=0,simMs=0;
 function loop(now){
   const dt=now-last;last=now;fps+=(1000/Math.max(dt,1)-fps)*.05;
   const t0=performance.now();
   if(tkN&&drawing&&curX>=0) tkPull(curX,curY); // conteúdo puxado para o cursor (também pausado)
   if(!paused){
-    if(drawing&&curX>=0&&isFree()){const tl=erasing?tool2:tool;paintAt(curX,curY,tl);}
+    if(drawing&&curX>=0&&(isFree()||(erasing?tool2:tool)===MECHT)){const tl=erasing?tool2:tool;paintAt(curX,curY,tl);}
     stepAcc+=steps;while(stepAcc>=1){stepAcc--;simStep();}
   }else if(drawing&&curX>=0&&CONT[erasing?tool2:tool]&&isFree()){paintAt(curX,curY,erasing?tool2:tool);}
   if((frameN&3)===0) magStep();
@@ -1468,7 +1494,7 @@ function loop(now){
   if((frameN++&7)===0){
     updReadout();
     if(view===1) lgHi.textContent='+'+fmtP(pRange);
-    statsEl.innerHTML='<span><b>'+fps.toFixed(0)+'</b> fps</span><span>sim <b>'+simMs.toFixed(1)+'</b> ms</span><span><b>'+cntP+'</b> partículas</span><span>Pmáx <b>+'+fmtP(maxG)+'</b></span><span>Tmáx <b>'+(cntP?(maxT-273.15).toFixed(0):'—')+'</b> °C</span>'+(elecLive?'<span>Vmáx <b>'+fmtV(vScale)+'</b></span><span>Imáx <b>'+fmtI(iMax)+'</b></span>':'')+(nStrikes?'<span>descargas <b>'+nStrikes+'</b></span>':'')+(magLive?'<span>Bmáx <b>'+fmtB(bMax)+'</b></span>':'')+radStats();
+    statsEl.innerHTML='<span><b>'+fps.toFixed(0)+'</b> fps</span><span>sim <b>'+simMs.toFixed(1)+'</b> ms</span><span><b>'+cntP+'</b> partículas</span><span>Pmáx <b>+'+fmtP(maxG)+'</b></span><span>Tmáx <b>'+(cntP?(maxT-273.15).toFixed(0):'—')+'</b> °C</span>'+(elecLive?'<span>Vmáx <b>'+fmtV(vScale)+'</b></span><span>Imáx <b>'+fmtI(iMax)+'</b></span>':'')+(nStrikes?'<span>descargas <b>'+nStrikes+'</b></span>':'')+(magLive?'<span>Bmáx <b>'+fmtB(bMax)+'</b></span>':'')+radStats()+mechStats();
     if(view===3||view===4) updateLegend();
   }
   requestAnimationFrame(loop);

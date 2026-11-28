@@ -14,6 +14,7 @@ const Vf=new Float64Array(N),aR=new Float64Array(N),aD=new Float64Array(N),eR=ne
   sR=new Float64Array(N),sD=new Float64Array(N),dg=new Float64Array(N),sgE=new Float64Array(N),tmpG=new Float64Array(N);
 const IxC=new Float32Array(N),IyC=new Float32Array(N),ionL=new Float32Array(N),fixV=new Uint8Array(N),dom=new Uint8Array(N);
 for(let y=1;y<H-1;y++)for(let x=1;x<W-1;x++)dom[y*W+x]=1;
+let srcReal=false,chgAny=false;function ionAny(){for(let i=0;i<N;i++)if(ion[i]>1e-3||ionL[i]>1e-3)return true;return false;}
 let hasSrc=false,ePl=0,eJoule=0,flash=0,nStrikes=0,strikeCD=0,bMax=0;
 
 // =====================================================================
@@ -87,8 +88,8 @@ function coilInfo(i){const k=coilOf[i];if(k<0)return null;return coils[k];}
 
 // ---------- coeficientes ----------
 function elecCoef(dt){
-  let live=storm;const vp=Vsrc/2;hasSrc=false;
-  for(let i=0;i<N;i++){const sr=srcA[mat[i]];if(sr&&sr!==3&&dom[i]){hasSrc=true;break;}}
+  chgAny=false;let live=storm||genOn;const vp=Vsrc/2;hasSrc=genOn; // fem do gerador (mech.js) é fonte
+  srcReal=false;for(let i=0;i<N;i++){const sr=srcA[mat[i]];if(sr&&sr!==3&&dom[i]){hasSrc=true;srcReal=true;break;}}
   // σ do plasma limitado a κ·ε0/dt (τ=ε/σ ≪ dt: o canal continua praticamente equipotencial, a transferência
   // de carga/energia é a mesma, e o sistema fica bem condicionado). ⚠️ assumido: com fonte ideal o arco fica
   // limitado a ~MΩ (faz o papel da impedância interna da fonte)
@@ -102,7 +103,7 @@ function elecCoef(dt){
     sgE[i]=s;
     const sr=srcA[m];
     if(sr&&dom[i]){fixV[i]=1;Vf[i]=sr===1?vp:sr===2?-vp:0;if(sr!==3)live=true;}else fixV[i]=0;
-    if(!live&&(chg[i]>1e-13||chg[i]<-1e-13)) live=true;
+    if(chg[i]>1e-13||chg[i]<-1e-13){live=true;chgAny=true;}
   }
   if(!live) return false;
   const h=DX;
@@ -280,7 +281,7 @@ function flux(dt){
   // bobinas: corrente pelo ramo extra, Joule distribuído pelas seções, Iz = ±n·I em cada seção
   if(izOn){IzC.fill(0);izOn=false;}
   for(const C of coils){if(!C.G){C.I=0;continue;}
-    const a=C.tA,b=C.tB,dv=Vf[a]-Vf[b],I=C.G*dv;C.I=I;
+    const a=C.tA,b=C.tB,dv=Vf[a]-Vf[b]+(genUse&&C.emf?C.emf:0),I=C.G*dv;C.I=I; // + fem induzida (mech.js)
     if(I>1e-9||I<-1e-9){const dq=I*dt;if(!fixV[a])chg[a]-=dq;if(!fixV[b])chg[b]+=dq;
       const e=I*dv*dt;E+=e;if(e>1e-6){const f=e/C.R;for(const i of C.cells)joule(i,f*cbR[i]);}
       const nI=ESP_N*I;for(const i of C.cells)IzC[i]=mat[i]===ESPX?nI:-nI;izOn=true;}}
@@ -347,14 +348,17 @@ function breakdown(){
 let eCnt=0;
 function elecStep(){
   if(++eCnt<EST)return;eCnt=0;const dt=DT_E*EST;
-  coilBuild();
+  coilBuild();genEmf(dt);
   if(!elecCoef(dt)){
     if(izOn){IzC.fill(0);izOn=false;}for(const C of coils)C.I=0;
     if(elecLive){Vf.fill(0);IxC.fill(0);IyC.fill(0);ionL.fill(0);elecLive=false;iMax=0;}
     return;
   }
   elecLive=true;
-  label();sor(ITER);dpcg(-60,1e-9);sor(3);fluxJ(dt); // SOR de novo: dielétricos acompanham o novo potencial dos condutores
+  // só a fem induzida move cargas (sem fonte, sem carga livre, sem plasma): basta resolver os condutores (PCG);
+  // o potencial no ar quase não muda nada num laço fechado → SOR curto na grade toda
+  const genOnly=genOn&&!srcReal&&!storm&&!chgAny&&!ionAny();
+  label();genUnfloat();genChg(1,dt);sor(genOnly?2:ITER);dpcg(-60,1e-9);if(!genOnly)sor(3);genChg(-1,dt);fluxJ(dt);genForce(); // SOR de novo: dielétricos acompanham o novo potencial dos condutores
  smoothChg();
   // líder escalonado: sub-passos rápidos enquanto houver ruptura nova
   let nb=breakdown(),k=0;
@@ -708,6 +712,7 @@ function drawOverlay(fn){
     const lbl=sp.md==='line'?(Math.hypot(w-1,h-1)*DX).toFixed(1)+' m':(w*DX).toFixed(1)+' × '+(h*DX).toFixed(1)+' m';
     oc.font=(11*dpr)+'px ui-monospace,monospace';oc.fillStyle='rgba(0,0,0,.65)';const tw=oc.measureText(lbl).width;
     const lx=(Math.max(sp.x0,sp.x1)+1)*sx+4*dpr,ly=(Math.max(sp.y0,sp.y1)+1)*sy+4*dpr;oc.fillRect(lx,ly,tw+8*dpr,16*dpr);oc.fillStyle='#fff';oc.fillText(lbl,lx+4*dpr,ly+12*dpr);}
+  mechOverlay(oc,sx,sy,dpr); // juntas e marcação de peças (mech.js)
   // célula fixada no inspetor
   if(pinI>=0){const x=pinI%W,y=pinI/W|0;oc.strokeStyle='rgba(76,195,255,.95)';oc.lineWidth=1.5*dpr;
     const pd=Math.max(sx,6*dpr);oc.strokeRect((x+.5)*sx-pd/2-2*dpr,(y+.5)*sy-pd/2-2*dpr,pd+4*dpr,pd+4*dpr);}
