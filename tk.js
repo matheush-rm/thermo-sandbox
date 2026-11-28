@@ -12,18 +12,18 @@
 //    frente de choque, chama, corrente, ar e pressão (campo = região selada com pressão própria); produtos
 //    (fogo, fumaça, vapor) continuam presos;
 //  • energia não sai à distância: γ/β e nêutrons param na borda; só interage por toque na borda (condução de calor
-//    reduzida entre células encostadas — ar comum não conta, α das células vizinhas, O₂ do ar encostado alimenta a combustão);
+//    normal entre células encostadas — ar comum não conta, α das células vizinhas, O₂ do ar encostado alimenta a combustão);
 //  • campos elétrico e magnético não atravessam: carga presa some do solver elétrico (não gera campo fora, congelada),
 //    sem condução/ruptura/força qE dentro; ferro preso não magnetiza nem sente ∇|B|.
 // Ao soltar: o conteúdo volta ao mundo com o embalo do arrasto; a energia guardada é liberada a partir do centro:
 // rendimento das explosões (onda de Mills: quebra, arremessa, incendeia), pulso térmico/radiação de detonação nuclear,
 // sobrepressão (explosões, vaporização, gás preso) no campo de ar; o calor do conteúdo não esfria enquanto preso.
-// ⚠️ Assumido: condução pela borda 8% da normal; puxão de até TK_SPD células/quadro; ruído TK_JIT (fluidez).
-const TK_HEAT=.08,TK_SPD=5,TK_JIT=1.6,TK_THROW=.6;
+// ⚠️ Assumido: puxão de até TK_SPD células/quadro; ruído TK_JIT (fluidez).
+const TK_SPD=5,TK_JIT=1.6,TK_THROW=.6;
 let tkE=0,tkW=0,tkKt=0,tkVX=0,tkVY=0,tkGX=0,tkGY=0; // tkE: sobrepressão p/ o ar · tkW: kg TNT · tkKt: kt nuclear (pulso) · tkG: centroide
 const tkL=new Int32Array(N),tkD=new Float32Array(N),tkO=new Uint32Array(N),tkCq=new Int32Array(AN),tkCs=new Uint8Array(AN);
 // condução pela borda: só toque com matéria — ar comum encostado não troca calor com o campo
-const tkHF=(i,j)=>mat[i]===AR||mat[j]===AR?0:TK_HEAT;
+const tkHF=(i,j)=>mat[i]===AR||mat[j]===AR?0:1;
 const TK_NB=[-1,1,-W,W,-W-1,-W+1,W-1,W+1];
 // esconde a carga presa do solver elétrico (campo dela não sai do campo) e devolve intacta depois
 const tkQ=new Float64Array(N);let tkQn=0;const tkQi=new Int32Array(N);
