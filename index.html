@@ -120,7 +120,16 @@ select option{background:var(--panel2)}
 #ov{pointer-events:none}
 #flash{position:absolute;inset:0;pointer-events:none;background:#dfe4ff;opacity:0;mix-blend-mode:screen}
 #brush{position:absolute;pointer-events:none;border:1px solid rgba(255,255,255,.75);border-radius:50%;box-shadow:0 0 0 1px rgba(0,0,0,.55);transform:translate(-50%,-50%);display:none}
-.stage.pan{cursor:grab}.stage.pan.drag{cursor:grabbing}
+.loupe{position:relative;width:100%;aspect-ratio:1;border:1px solid var(--line2);border-radius:var(--r-sm);overflow:hidden;background:#05070a}
+.loupe canvas{position:static;width:100%;height:100%;display:block;image-rendering:pixelated}
+.loupe .lhint{position:absolute;inset:0;display:grid;place-items:center;padding:14px;text-align:center;color:var(--dim);font-size:11.5px}
+.loupe .lpos{position:absolute;left:6px;bottom:6px;font:10px var(--mono);color:var(--txt);background:rgba(0,0,0,.65);padding:1px 6px;border-radius:4px;pointer-events:none;white-space:nowrap}
+.loupe.on .lhint,.loupe:not(.on) .lpos{display:none}
+.lupa .loupe{width:150px;margin:0 auto}
+.loupe.float{position:absolute;top:6px;right:6px;width:clamp(72px,20%,130px);z-index:2;pointer-events:none;box-shadow:0 10px 30px rgba(0,0,0,.65);transition:opacity .15s}
+.loupe.float.l{right:auto;left:6px}
+.loupe.float:not(.on){opacity:0}
+.loupe.float .lpos{font-size:9px;left:4px;bottom:4px;padding:0 4px}
 .ruler{position:relative;width:40px;font-family:var(--mono);font-size:9.5px;color:var(--mut)}
 .ruler div{position:absolute;left:0;transform:translateY(-50%);display:flex;align-items:center;gap:4px;white-space:nowrap}
 .ruler div::before{content:"";width:6px;border-top:1px solid var(--line2)}
@@ -136,6 +145,7 @@ select option{background:var(--panel2)}
 .zoom{display:flex;align-items:center;gap:4px;margin-left:auto}
 .zoom .ib{height:26px;min-width:26px;padding:0 6px}
 .zoom output{min-width:44px;text-align:center;color:var(--txt)}
+.zoom .zic{width:15px;height:15px;fill:none;stroke:var(--mut);stroke-width:2;stroke-linecap:round;margin-left:2px}
 
 /* ---------- right side ---------- */
 .card{padding:12px}
@@ -196,6 +206,7 @@ dialog code{font-family:var(--mono);color:var(--txt);font-size:11.5px;background
 
 /* ---------- responsive ---------- */
 @media (max-width:1180px){
+  .lupa{display:none}
   .app{grid-template-columns:260px minmax(0,1fr);grid-template-rows:minmax(560px,calc(100vh - 20px)) auto;height:auto;min-height:100vh}
   .right{grid-column:1/-1;display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));align-items:start;overflow:visible}
 }
@@ -344,17 +355,20 @@ dialog code{font-family:var(--mono);color:var(--txt);font-size:11.5px;background
         <button class="ib" id="bShot" title="Captura PNG da vista (P)"><svg viewBox="0 0 24 24"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg></button>
         <input type="file" id="fileIn" accept=".camara" hidden>
         <span class="vsep"></span>
-        <button class="ib" id="zOut" title="Afastar (−)"><svg viewBox="0 0 24 24"><path d="M5 12h14"/></svg></button>
-        <output id="zLvl">100%</output>
-        <button class="ib" id="zIn" title="Aproximar (+)"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button>
-        <button class="ib" id="zFocus" title="Focar no objeto selecionado (F)"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M3 8V5a2 2 0 0 1 2-2h3M16 3h3a2 2 0 0 1 2 2v3M21 16v3a2 2 0 0 1-2 2h-3M8 21H5a2 2 0 0 1-2-2v-3"/></svg></button>
-        <button class="ib" id="zFit" title="Ver câmara inteira (0)"><svg viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="2"/></svg></button>
+        <svg class="zic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6"/><path d="M15 15l5 5"/></svg>
+        <button class="ib" id="zOut" title="Lupa: menos zoom (−)"><svg viewBox="0 0 24 24"><path d="M5 12h14"/></svg></button>
+        <output id="zLvl" title="Ampliação da lupa (Ctrl+roda)">×10</output>
+        <button class="ib" id="zIn" title="Lupa: mais zoom (+)"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button>
       </div>
     </div>
   </main>
 
   <!-- ===== direita: inspetor + controles ===== -->
   <aside class="right">
+    <div class="panel card lupa" id="lupaCard">
+      <h2>Lupa</h2>
+      <div class="loupe" id="loupe"><canvas id="lc" width="280" height="280"></canvas><span class="lhint">Passe o mouse sobre a câmara</span><span class="lpos" id="lpos"></span></div>
+    </div>
     <div class="panel card insp">
       <h2>Inspetor <span class="pill" id="inspMode">cursor</span></h2>
       <div id="readout"></div>
@@ -420,11 +434,9 @@ dialog code{font-family:var(--mono);color:var(--txt);font-size:11.5px;background
         <kbd>Dir.</kbd><span>item secundário (clique dir. no item; padrão borracha)</span>
         <kbd>Shift</kbd><span>sobrescrever (ao clicar)</span>
         <kbd>Shift+arrastar</kbd><span>linha reta · quadrado · círculo</span>
-        <kbd>Roda</kbd><span>zoom no cursor</span>
-        <kbd>Meio / Alt</kbd><span>arrastar vista</span>
-        <kbd>F</kbd><span>focar objeto sob cursor</span>
-        <kbd>0</kbd><span>ver tudo</span>
-        <kbd>Ctrl+clique</kbd><span>fixar inspetor</span>
+        <kbd>Roda / pinça</kbd><span>tamanho do pincel</span>
+        <kbd>Ctrl+roda · − +</kbd><span>zoom da lupa</span>
+        <kbd>Ctrl+clique</kbd><span>fixar inspetor e lupa</span>
         <kbd>Espaço</kbd><span>pausar</span>
         <kbd>.</kbd><span>avançar um passo</span>
         <kbd>Ctrl+Z / Y</kbd><span>desfazer / refazer</span>

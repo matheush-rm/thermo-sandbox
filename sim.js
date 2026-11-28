@@ -1188,7 +1188,7 @@ function togglePause(){paused=!paused;updPause();}
 bPause.onclick=togglePause;updPause();
 document.getElementById('bLid').onclick=()=>{pushUndo();setLid(!lid);};
 document.getElementById('bClear').onclick=()=>{pushUndo();clearAll();};
-document.getElementById('sPreset').onchange=e=>{const p=e.target.value;if(p){pushUndo();if(lid)setLid(false);PRESETS[p]();zoomTo(1,0,0);}e.target.value='';};
+document.getElementById('sPreset').onchange=e=>{const p=e.target.value;if(p){pushUndo();if(lid)setLid(false);PRESETS[p]();}e.target.value='';};
 const helpDlg=document.getElementById('help');
 document.getElementById('bHelp').onclick=()=>helpDlg.showModal();
 document.getElementById('bHelpX').onclick=()=>helpDlg.close();
@@ -1211,11 +1211,9 @@ addEventListener('keydown',e=>{
   if(e.key>='1'&&e.key<='8')setView(+e.key-1);
   if(e.key==='/'){e.preventDefault();searchEl.focus();searchEl.select();}
   if(e.key==='['||e.key===']'){brushEl0.value=+brushEl0.value+(e.key===']'?1:-1);brushEl0.oninput();}
-  if(e.key==='+'||e.key==='=')zoomBy(1.5);
-  if(e.key==='-')zoomBy(1/1.5);
-  if(e.key==='0'||(e.key==='Escape'&&Z>1.001))zoomTo(1,0,0);
+  if(e.key==='+'||e.key==='=')setLz(lzI-1);
+  if(e.key==='-')setLz(lzI+1);
   if(e.key==='Escape'){pinI=-1;if(shapePrev){shapePrev=null;drawing=false;}}
-  if(e.key==='f'||e.key==='F')focusAt(hoverI>=0?hoverI:pinI);
 });
 addEventListener('keyup',e=>{if(e.key==='Shift'){shiftKey=false;constrainShape();}});
 
@@ -1235,36 +1233,56 @@ function updateLegend(){
   else{lgGrad.style.background='linear-gradient(90deg,#000,'+GST.map(s=>css(s[1])).join(',')+')';lgLo.textContent='brilho térmico';lgHi.textContent='>2000 °C';}
 }
 
-// ================= zoom / vista =================
-// Z = ampliação; ZX,ZY = canto superior esquerdo visível (células)
-let Z=1,ZX=0,ZY=0,zT=null,pinI=-1,panning=null;
-const ZMAX=16,stage=document.getElementById('stage'),brushEl=document.getElementById('brush'),zLvl=document.getElementById('zLvl');
-function clampView(){if(Z<1)Z=1;if(Z>ZMAX)Z=ZMAX;const v=W/Z;ZX=Math.max(0,Math.min(W-v,ZX));ZY=Math.max(0,Math.min(H-v,ZY));}
-function applyZoom(){clampView();
-  cv.style.transform=Z===1?'':'translate('+(-ZX/W*Z*100)+'%,'+(-ZY/H*Z*100)+'%) scale('+Z+')';
-  zLvl.textContent=Math.round(Z*100)+'%';updRuler();}
-function zoomAround(nz,fx,fy){ // fx,fy: fração [0,1] da tela que fica fixa
-  const cx=ZX+fx*W/Z,cy=ZY+fy*H/Z;Z=Math.max(1,Math.min(ZMAX,nz));ZX=cx-fx*W/Z;ZY=cy-fy*H/Z;zT=null;applyZoom();}
-function zoomBy(f){zoomAround(Z*f,.5,.5);}
-function zoomTo(z,x,y){zT={z:Math.max(1,Math.min(ZMAX,z)),x,y};}
-function zoomAnim(){if(!zT)return;const a=.2;Z+=(zT.z-Z)*a;ZX+=(zT.x-ZX)*a;ZY+=(zT.y-ZY)*a;
-  if(Math.abs(zT.z-Z)<.002&&Math.abs(zT.x-ZX)<.02&&Math.abs(zT.y-ZY)<.02){Z=zT.z;ZX=zT.x;ZY=zT.y;zT=null;}applyZoom();}
-function focusAt(i){ // enquadra o corpo conexo de mesmo material
-  if(i<0)return;const m=mat[i];if(m===AR||isWall(m)){zoomTo(1,0,0);return;}
-  const seen=new Uint8Array(N),q=new Int32Array(N);let h=0,t=0,x0=W,x1=0,y0=H,y1=0;q[t++]=i;seen[i]=1;
-  while(h<t){const c=q[h++],x=c%W,y=c/W|0;if(x<x0)x0=x;if(x>x1)x1=x;if(y<y0)y0=y;if(y>y1)y1=y;
-    for(const n of [c-1,c+1,c-W,c+W])if(n>=0&&n<N&&!seen[n]&&mat[n]===m){seen[n]=1;q[t++]=n;}}
-  const sz=Math.max(x1-x0+1,y1-y0+1)*1.35+8,z=Math.max(1,Math.min(ZMAX,W/sz)),v=W/z;
-  zoomTo(z,(x0+x1+1)/2-v/2,(y0+y1+1)/2-v/2);pinI=i;
+// ================= vista / lupa =================
+// câmara sempre inteira (Z=1); ampliação só na lupa, centrada na célula sob o cursor
+const Z=1,ZX=0,ZY=0;let pinI=-1;
+const stage=document.getElementById('stage'),brushEl=document.getElementById('brush'),zLvl=document.getElementById('zLvl');
+const loupe=document.getElementById('loupe'),lupaCard=document.getElementById('lupaCard'),lc=document.getElementById('lc'),lx=lc.getContext('2d'),lpos=document.getElementById('lpos');
+const LN=[7,11,15,21,31,45,61];let lzI=3; // células visíveis na lupa (ímpar: célula do cursor exatamente no centro)
+function setLz(k){lzI=Math.max(0,Math.min(LN.length-1,k));zLvl.textContent='×'+Math.round(W/LN[lzI]);}
+setLz(lzI);
+document.getElementById('zIn').onclick=()=>setLz(lzI-1);
+document.getElementById('zOut').onclick=()=>setLz(lzI+1);
+// layout: cartão no painel direito (largo) ou flutuando no canto da câmara (estreito/celular)
+const lupaMQ=matchMedia('(max-width:1180px)');
+function placeLoupe(){const fl=lupaMQ.matches;(fl?stage:lupaCard).appendChild(loupe);loupe.classList.toggle('float',fl);}
+lupaMQ.addEventListener('change',placeLoupe);placeLoupe();
+new ResizeObserver(()=>{const d=Math.min(2,devicePixelRatio||1),s=Math.max(1,Math.round(loupe.clientWidth*d));if(lc.width!==s){lc.width=lc.height=s;}}).observe(loupe);
+function drawLoupe(){
+  const i=hoverI>=0?hoverI:pinI,fl=loupe.classList.contains('float');
+  const was=loupe.classList.contains('on');loupe.classList.toggle('on',i>=0);
+  if(i<0){if(was){lx.setTransform(1,0,0,1,0,0);lx.clearRect(0,0,lc.width,lc.height);}return;}
+  const cx=i%W,cy=i/W|0,n=LN[lzI],h=(n-1)/2,S=lc.width,cs=S/n,d=S/Math.max(1,loupe.clientWidth);
+  if(fl)loupe.classList.toggle('l',curX>W*.55&&curY<H*.5&&hoverI>=0); // foge do cursor
+  lx.setTransform(1,0,0,1,0,0);lx.fillStyle='#0b0e13';lx.fillRect(0,0,S,S);
+  const x0=Math.max(0,cx-h),y0=Math.max(0,cy-h),x1=Math.min(W,cx+h+1),y1=Math.min(H,cy+h+1);
+  const dx=(x0-cx+h)*cs,dy=(y0-cy+h)*cs,dw=(x1-x0)*cs,dh=(y1-y0)*cs,k=ovW/W;
+  lx.imageSmoothingEnabled=false;lx.drawImage(cv,x0,y0,x1-x0,y1-y0,dx,dy,dw,dh);
+  lx.imageSmoothingEnabled=true;lx.drawImage(ov,x0*k,y0*k,(x1-x0)*k,(y1-y0)*k,dx,dy,dw,dh);
+  if(cs>=7*d){lx.strokeStyle='rgba(255,255,255,.07)';lx.lineWidth=1;lx.beginPath(); // grade de células
+    for(let j=1;j<n;j++){const p=Math.round(j*cs)+.5;lx.moveTo(p,0);lx.lineTo(p,S);lx.moveTo(0,p);lx.lineTo(S,p);}lx.stroke();}
+  const c0=h*cs,c1=c0+cs,m=S/2;
+  if(isFree()||drawMode==='rectO'||tool===TKT||tool2===TKT){const r=(brush+.5)*cs; // alcance do pincel
+    lx.strokeStyle='rgba(255,255,255,.45)';lx.lineWidth=d;lx.setLineDash([4*d,4*d]);lx.beginPath();
+    if(brushSq)lx.rect(m-r,m-r,2*r,2*r);else lx.arc(m,m,Math.sqrt(brush*brush+brush*.8)*cs+cs*.5,0,6.2832);lx.stroke();lx.setLineDash([]);}
+  // mira: linhas até a célula + contorno exato dela
+  lx.lineWidth=d;lx.strokeStyle='rgba(0,0,0,.6)';lx.beginPath();
+  lx.moveTo(m,0);lx.lineTo(m,c0-2*d);lx.moveTo(m,c1+2*d);lx.lineTo(m,S);lx.moveTo(0,m);lx.lineTo(c0-2*d,m);lx.moveTo(c1+2*d,m);lx.lineTo(S,m);
+  lx.lineWidth=3*d;lx.stroke();lx.lineWidth=d;lx.strokeStyle=hoverI>=0?'rgba(255,255,255,.8)':'rgba(76,195,255,.9)';lx.stroke();
+  lx.lineWidth=3*d;lx.strokeStyle='rgba(0,0,0,.75)';lx.strokeRect(c0-d,c0-d,cs+2*d,cs+2*d);
+  lx.lineWidth=1.5*d;lx.strokeStyle=hoverI>=0?'#fff':'#4cc3ff';lx.strokeRect(c0-d,c0-d,cs+2*d,cs+2*d);
+  lpos.textContent=cx+', '+cy+' · '+(cx*DX).toFixed(1)+' × '+(cy*DX).toFixed(1)+' m';
 }
-stage.addEventListener('wheel',e=>{e.preventDefault();const r=stage.getBoundingClientRect();
-  zoomAround(Z*Math.exp(-e.deltaY*(e.deltaMode?0.05:0.0015)),(e.clientX-r.left)/r.width,(e.clientY-r.top)/r.height);updBrush(e);},{passive:false});
-document.getElementById('zIn').onclick=()=>zoomBy(1.5);
-document.getElementById('zOut').onclick=()=>zoomBy(1/1.5);
-document.getElementById('zFit').onclick=()=>zoomTo(1,0,0);
-document.getElementById('zFocus').onclick=()=>focusAt(pinI>=0?pinI:lastPaintI);
+// roda: tamanho do pincel (Ctrl+roda / pinça do trackpad: zoom da lupa)
+let wAcc=0,wAccZ=0;
+function brushStep(s){brushEl0.value=+brushEl0.value+s;brushEl0.oninput();}
+stage.addEventListener('wheel',e=>{e.preventDefault();const d=e.deltaY*(e.deltaMode===1?33:e.deltaMode===2?400:1);
+  if(e.ctrlKey){wAccZ+=d;if(Math.abs(wAccZ)>=40){setLz(lzI+Math.sign(wAccZ));wAccZ=0;}return;}
+  if(Math.abs(d)>=50){wAcc=0;brushStep(-Math.sign(d));} // roda de mouse: 1 passo por clique
+  else{wAcc+=d;while(Math.abs(wAcc)>=50){const s=Math.sign(wAcc);brushStep(-s);wAcc-=s*50;}} // trackpad: acumula
+  updBrush(e);},{passive:false});
 
-// régua de profundidade (acompanha o zoom)
+// régua de profundidade
 const ruler=document.getElementById('ruler');
 function updRuler(){
   const top=ZY*DX,span=H/Z*DX,steps=[.1,.2,.5,1,2,5];let st=5;for(const s of steps)if(span/s<=8){st=s;break;}
@@ -1274,34 +1292,33 @@ function updRuler(){
 }
 
 // ================= ponteiro =================
-let lastPaintI=-1;
 const isFree=()=>drawMode==='free'||drawMode==='sq';
 function cellOf(e){const r=cv.getBoundingClientRect();return [Math.floor((e.clientX-r.left)/r.width*W),Math.floor((e.clientY-r.top)/r.height*H),r];}
 function updBrush(e){const [x,y,r]=cellOf(e),sr=stage.getBoundingClientRect();const s=(brush*2+1)/W*r.width;
-  brushEl.style.display=panning||stage.classList.contains('pan')?'none':'block';brushEl.style.borderRadius=drawMode==='sq'?'2px':'50%';brushEl.style.width=brushEl.style.height=(isFree()||drawMode==='rectO'||tool===TKT||tool2===TKT?s:Math.max(8,r.width/W))+'px';
+  brushEl.style.display='block';brushEl.style.borderRadius=drawMode==='sq'?'2px':'50%';brushEl.style.width=brushEl.style.height=(isFree()||drawMode==='rectO'||tool===TKT||tool2===TKT?s:Math.max(8,r.width/W))+'px';
   brushEl.style.left=(e.clientX-sr.left)+'px';brushEl.style.top=(e.clientY-sr.top)+'px';
   curX=x;curY=y;hoverI=(x>=0&&x<W&&y>=0&&y<H)?y*W+x:-1;}
 stage.addEventListener('contextmenu',e=>e.preventDefault());
-// toque: 2 dedos = pinça (zoom) + arrastar vista; cancela traço iniciado pelo 1º dedo
+// toque: 2 dedos = pinça muda tamanho do pincel; cancela traço iniciado pelo 1º dedo
 const touches=new Map();let pinch=null,touchLock=false;
 function pinchInfo(){const [a,b]=[...touches.values()];return {d:Math.hypot(a.x-b.x,a.y-b.y)||1,x:(a.x+b.x)/2,y:(a.y+b.y)/2};}
 function touchDown(e){touches.set(e.pointerId,{x:e.clientX,y:e.clientY});
   if(touches.size<2)return touchLock;
   if(drawing||shapePrev){drawing=false;shapePrev=null;if(undoS.length){restore(undoS.pop());updHist();}}
-  const p=pinchInfo(),r=stage.getBoundingClientRect();
-  pinch={d0:p.d,z0:Z,cx:ZX+(p.x-r.left)/r.width*W/Z,cy:ZY+(p.y-r.top)/r.height*H/Z};zT=null;touchLock=true;brushEl.style.display='none';return true;}
+  pinch={d0:pinchInfo().d,b0:+brushEl0.value};touchLock=true;return true;}
 function touchMove(e){if(!touches.has(e.pointerId))return false;touches.set(e.pointerId,{x:e.clientX,y:e.clientY});
   if(!pinch||touches.size<2)return touchLock;
-  const p=pinchInfo(),r=stage.getBoundingClientRect();Z=Math.max(1,Math.min(ZMAX,pinch.z0*p.d/pinch.d0));
-  ZX=pinch.cx-(p.x-r.left)/r.width*W/Z;ZY=pinch.cy-(p.y-r.top)/r.height*H/Z;applyZoom();return true;}
+  const p=pinchInfo();brushEl0.value=Math.round((pinch.b0+.5)*p.d/pinch.d0-.5);brushEl0.oninput();
+  const sr=stage.getBoundingClientRect(),s=(brush*2+1)/W*sr.width;brushEl.style.display='block';brushEl.style.width=brushEl.style.height=s+'px';
+  brushEl.style.left=(p.x-sr.left)+'px';brushEl.style.top=(p.y-sr.top)+'px';return true;}
 function touchUp(e){if(!touches.delete(e.pointerId))return false;const was=touchLock;
   if(touches.size<2)pinch=null;if(!touches.size){touchLock=false;brushEl.style.display='none';hoverI=-1;}return was;}
 stage.addEventListener('pointerdown',e=>{stage.setPointerCapture(e.pointerId);updBrush(e);
   if(e.pointerType==='touch'&&touchDown(e))return;
-  if(e.button===1||e.altKey){e.preventDefault();panning={x:e.clientX,y:e.clientY,zx:ZX,zy:ZY};zT=null;stage.classList.add('pan','drag');brushEl.style.display='none';return;}
+  if(e.button===1){e.preventDefault();return;}
   if(e.ctrlKey||e.metaKey){pinI=hoverI;return;}
   shiftKey=e.shiftKey;erasing=e.button===2;
-  if((erasing?tool2:tool)===WIND){windDX=0;windDY=0;windS=0;}lastX=curX;lastY=curY;lastPaintI=hoverI;
+  if((erasing?tool2:tool)===WIND){windDX=0;windDY=0;windS=0;}lastX=curX;lastY=curY;
   strokeId=strokeId>=65535?1:strokeId+1;pushUndo();
   const tl=erasing?tool2:tool;
   if(tl===TKT){tkGrab(curX,curY);drawing=true;return;} // ignora modo de desenho: campo sempre = pincel
@@ -1311,17 +1328,15 @@ stage.addEventListener('pointerdown',e=>{stage.setPointerCapture(e.pointerId);up
   if(!CONT[tl]) paintAt(curX,curY,tl);});
 stage.addEventListener('pointermove',e=>{
   if(e.pointerType==='touch'&&touchMove(e))return;
-  if(panning){const r=stage.getBoundingClientRect();ZX=panning.zx-(e.clientX-panning.x)/r.width*W/Z;ZY=panning.zy-(e.clientY-panning.y)/r.height*H/Z;applyZoom();return;}
-  stage.classList.toggle('pan',e.altKey);
   updBrush(e);shiftKey=e.shiftKey;
   if(shapePrev){shapePrev.cx=curX;shapePrev.cy=curY;constrainShape();return;}
-  if(drawing){const tl=erasing?tool2:tool;if(!CONT[tl])paintLine(lastX,lastY,curX,curY,tl);lastX=curX;lastY=curY;lastPaintI=hoverI;}});
+  if(drawing){const tl=erasing?tool2:tool;if(!CONT[tl])paintLine(lastX,lastY,curX,curY,tl);lastX=curX;lastY=curY;}});
 // Shift durante arrasto: linha só horiz./vert.; retângulo/elipse quadrado/círculo. Sobrescrever em formas = Shift no clique inicial
 function constrainShape(){const sp=shapePrev;if(!sp)return;let dx=sp.cx-sp.x0,dy=sp.cy-sp.y0;
   if(shiftKey){if(sp.md==='line'){if(Math.abs(dx)>=Math.abs(dy))dy=0;else dx=0;}
     else{const d=Math.max(Math.abs(dx),Math.abs(dy));dx=(dx<0?-1:1)*d;dy=(dy<0?-1:1)*d;}}
   sp.x1=sp.x0+dx;sp.y1=sp.y0+dy;}
-const endDraw=()=>{tkRelease();if(shapePrev){const sp=shapePrev;shapePrev=null;const sk=shiftKey;shiftKey=sp.ow;paintShape(sp.md,sp.x0,sp.y0,sp.x1,sp.y1,erasing?tool2:tool);shiftKey=sk;}drawing=false;if(panning){panning=null;stage.classList.remove('drag','pan');}};
+const endDraw=()=>{tkRelease();if(shapePrev){const sp=shapePrev;shapePrev=null;const sk=shiftKey;shiftKey=sp.ow;paintShape(sp.md,sp.x0,sp.y0,sp.x1,sp.y1,erasing?tool2:tool);shiftKey=sk;}drawing=false;};
 const endPtr=e=>{if(e.pointerType==='touch'&&touchUp(e))return;endDraw();};
 stage.addEventListener('pointerup',endPtr);stage.addEventListener('pointercancel',endPtr);
 stage.addEventListener('pointerleave',()=>{brushEl.style.display='none';hoverI=-1;});
@@ -1333,7 +1348,7 @@ const kv=(k,v)=>'<span class="k">'+k+'</span><span class="v">'+v+'</span>';
 function updReadout(){
   const i=hoverI>=0?hoverI:pinI;
   inspMode.textContent=hoverI>=0?'cursor':pinI>=0?'fixado':'—';
-  if(i<0){readout.innerHTML='<div class="hint">Passe o mouse sobre a câmara. <b>Ctrl+clique</b> fixa uma célula; <b>F</b> foca o objeto.</div>';return;}
+  if(i<0){readout.innerHTML='<div class="hint">Passe o mouse sobre a câmara. <b>Ctrl+clique</b> fixa uma célula (lupa e inspetor).</div>';return;}
   const m=mat[i],k=kind[m],x=i%W,y=i/W|0;
   let h='<div class="nm"><i style="background:'+css(D[m].col)+'"></i>'+D[m].n+'</div><div class="kv">';
   h+=kv('T',(T[i]-273.15).toFixed(1)+' °C');
@@ -1415,7 +1430,7 @@ async function loadScene(file){
     for(const id in h.set){const el=document.getElementById(id);if(el){el.value=h.set[id];el.oninput();}}
     lid=!!h.lid;updLidBtn();setStorm(!!h.storm);setView(h.view|0);setAir(h.air!==false);setBlast(h.blast!==false);airReset();radReset();gravSet(h.grav);
     magDir=h.magDir|0;poleEl.querySelectorAll('button').forEach(x=>x.classList.toggle('on',+x.dataset.d===magDir));
-    zoomTo(1,0,0);toast('Cenário carregado: '+file.name);
+    toast('Cenário carregado: '+file.name);
   }catch(err){toast('Falha ao carregar: '+err.message,true);}
 }
 function screenshot(){
@@ -1435,13 +1450,13 @@ const toastEl=document.getElementById('toast');let toastT=0;
 function toast(msg,err){toastEl.textContent=msg;toastEl.className='toast show'+(err?' err':'');clearTimeout(toastT);toastT=setTimeout(()=>toastEl.className='toast',2400);}
 function stepOnce(){if(!paused)togglePause();simStep();magStep();}
 document.getElementById('bStep').onclick=stepOnce;
-applyZoom();
+updRuler();
 // loop
 function simStep(){gravStep();moveStep();flyStep();airStep();pressureStep();heatStep();stateStep();explodeStep();lifeStep();radStep();if(storm)weatherStep();tkHide();elecStep();tkShow();}
 let last=performance.now(),fps=60,frameN=0,simMs=0;
 function loop(now){
   const dt=now-last;last=now;fps+=(1000/Math.max(dt,1)-fps)*.05;
-  const t0=performance.now();zoomAnim();
+  const t0=performance.now();
   if(tkN&&drawing&&curX>=0) tkPull(curX,curY); // conteúdo puxado para o cursor (também pausado)
   if(!paused){
     if(drawing&&curX>=0&&isFree()){const tl=erasing?tool2:tool;paintAt(curX,curY,tl);}
@@ -1449,7 +1464,7 @@ function loop(now){
   }else if(drawing&&curX>=0&&CONT[erasing?tool2:tool]&&isFree()){paintAt(curX,curY,erasing?tool2:tool);}
   if((frameN&3)===0) magStep();
   const t1=performance.now();simMs+=(t1-t0-simMs)*.1;
-  render(); drawOverlay(frameN);
+  render(); drawOverlay(frameN); drawLoupe();
   if((frameN++&7)===0){
     updReadout();
     if(view===1) lgHi.textContent='+'+fmtP(pRange);
