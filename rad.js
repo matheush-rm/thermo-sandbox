@@ -101,6 +101,7 @@ function neutronStep(){
       if(x<1||y<1||x>=W-1||y>=H-1){dead=true;break;}
       if(wallHit(px,py,x,y)){dead=true;break;}
       const j=(y|0)*W+(x|0),m=mat[j];
+      if(tkN&&tkM[j]!==tkM[(py|0)*W+(px|0)]){dead=true;break;} // borda da telecinese: nêutron não atravessa (nem sai nem entra)
       radAcc[j]+=NDOSE*w;
       if(!NI[m]) continue;
       const c=1+cmp[j];let r=rnd();
@@ -120,6 +121,7 @@ function castRay(i,a,w,t){
     const px=x,py=y;x+=dx;y+=dy;if(x<1||y<1||x>=W-1||y>=H-1)return;
     if(wallHit(px,py,x,y))return;
     const j=(y|0)*W+(x|0),m=mat[j];
+    if(tkN&&tkM[j]!==tkM[(py|0)*W+(px|0)]) return; // borda da telecinese: γ/β não atravessam
     radAcc[j]+=w*L;
     let mu;
     if(kind[m]===GAS) mu=t?gd[j]*.025:0; else mu=t?MUB[m]:MUG[m];
@@ -132,19 +134,20 @@ function radStep(){
   for(let y=1;y<H-1;y++){const row=y*W;
     for(let x=1;x<W-1;x++){const i=row+x,m=mat[i];
       let g=0,b=0;
-      if(dec){let a=rA[i];if(a>0){a*=RDEC;if(a<1e-5)a=0;rA[i]=a;if(a>0){rAny=true;g=a*.5;b=a*.5;if(a>.05){let dT=a*.004/(CvA[m]||1);T[i]+=dT>5?5:dT;}}}}
+      if(dec){let a=rA[i];if(a>0){if(!tkM[i])a*=RDEC; // no campo da telecinese não decai
+        if(a<1e-5)a=0;rA[i]=a;if(a>0){rAny=true;g=a*.5;b=a*.5;if(a>.05){let dT=a*.004/(CvA[m]||1);T[i]+=dT>5?5:dT;}}}}
       if(SRCM[m]){
         g+=GAM[m];b+=BET[m];
         const al=ALF[m];if(al){radAcc[i]+=al;radAcc[i-1]+=al;radAcc[i+1]+=al;radAcc[i-W]+=al;radAcc[i+W]+=al;}
         if(DHEAT[m])T[i]+=DHEAT[m];
         if(NSP[m]&&rnd()<NSP[m]*(1+cmp[i]))nSpawn(x+rnd(),y+rnd(),1,1);
         if(m===AMBE&&(cmp[i-1]>.3||cmp[i+1]>.3||cmp[i-W]>.3||cmp[i+W]>.3)&&rnd()<.5)for(let k=0;k<20;k++)nSpawn(x+rnd(),y+rnd(),1,1); // iniciador esmagado: rajada
-        if(m===RADIO){if(rnd()<.004){const j=nbOf(i,rnd());if(mat[j]===AR)setCell(j,RADONIO,T[j]);}} // emanação de radônio
+        if(m===RADIO){if(rnd()<.004){const j=nbOf(i,rnd());if(mat[j]===AR&&tkM[j]===tkM[i])setCell(j,RADONIO,T[j]);}} // emanação de radônio
         else if(m===RADONIO){if(rnd()<1-RNDEC){mat[i]=AR;gd[i]=P[i]*molar[AR]/(RG*T[i]);}} // → Po-218 (sólido, desprezado)
-        else if(m===CESIO){const j=nbOf(i,rnd()),mj=mat[j];
+        else if(m===CESIO){const j=nbOf(i,rnd()),mj=tkM[j]===tkM[i]?mat[j]:AR;
           if((mj===AGUA||mj===SALMOURA)&&rnd()<.01){const t=T[i];setCell(i,mj,t);rA[i]=1.2;rA[j]+=.6;rAny=true;}} // CsCl dissolve: água contaminada
       }
-      if(cmp[i]>0){cmpAny=true;cmp[i]*=.996;if(cmp[i]<.01)cmp[i]=0;else if(cmp[i]>.3){pvx[i]=0;pvy[i]=0;}} // inércia do tamper segura o núcleo comprimido
+      if(cmp[i]>0){cmpAny=true;if(!tkM[i])cmp[i]*=.996;if(cmp[i]<.01)cmp[i]=0;else if(cmp[i]>.3){pvx[i]=0;pvy[i]=0;}} // inércia do tamper segura o núcleo comprimido
       if(g>0||b>0){srcI[ns]=i;srcG[ns]=g;srcB[ns]=b;ns++;S+=g+b;}
     }}
   radSrcN=ns;
@@ -197,12 +200,12 @@ function nuke(c){
   const Wkg=kt*1e6,Rfb=Math.min(60,6+9*Math.cbrt(kt)),Rfb2=Rfb*Rfb; // ⚠️ bola de fogo limitada (real: ~66 m·kt^0,4)
   // bola de fogo: vaporiza tudo (menos as paredes da câmara); parte vira precipitação radioativa
   // inundação 4-conexa a partir do centro: paredes contêm a bola de fogo
-  const fbSeen=new Uint8Array(N),fbQ=new Int32Array(N),aHit=new Uint8Array(AN);let qh=0,qt=0;
+  const fbSeen=new Uint8Array(N),fbQ=new Int32Array(N),aHit=new Uint8Array(AN),hc=tkM[c];let qh=0,qt=0; // hc: lado da borda da telecinese
   fbQ[qt++]=c;fbSeen[c]=1;
   while(qh<qt){const i=fbQ[qh++],x=i%W,y=(i/W)|0;
     for(let n=0;n<4;n++){const j=n===0?i-1:n===1?i+1:n===2?i-W:i+W,jx=j%W,jy=(j/W)|0;
       if(fbSeen[j]||jx<1||jx>W-2||jy<1||jy>H-2)continue;fbSeen[j]=1;
-      const ex=jx-cx,ey=jy-cy;if(ex*ex+ey*ey>Rfb2||isWall(mat[j]))continue;fbQ[qt++]=j;}
+      const ex=jx-cx,ey=jy-cy;if(ex*ex+ey*ey>Rfb2||isWall(mat[j])||(tkN&&tkM[j]!==hc))continue;fbQ[qt++]=j;}
     const dx=x-cx,dy=y-cy,d2=dx*dx+dy*dy,m=mat[i];aHit[AF[i]]=1;
     const f=1-Math.sqrt(d2)/Rfb,t=3000+6000*f;
     if(FISS[m]||m===PFIS||(kind[m]!==GAS&&rnd()<.12+.3*f)){setCell(i,PFIS,t);rA[i]=PFIS_RA*(2+8*f);}
@@ -211,14 +214,25 @@ function nuke(c){
   }
   // onda de choque (Mills via explosivos) e sobrepressão no campo de ar
   detonate(c,Wkg);
-  if(airOn)for(let a=0;a<AN;a++)if(aHit[a])aInj[a]+=AP_MAX*1.5;
-  // pulso térmico e radiação imediata (γ + nêutrons) em linha de visada; nêutrons ativam o que atingem
+  if(airOn)for(let a=0;a<AN;a++)if(aHit[a]){if(tkN&&hc)tkE+=AP_MAX*1.5;else aInj[a]+=AP_MAX*1.5;}
+  if(tkN&&hc)tkKt+=kt; // preso na telecinese: pulso também guardado, refeito ao soltar
+  nukePulse(c,kt,hc);
+  rAny=true;radLive=true;
+  for(let n=0;n<nCnt;n++)nW[n]=1;nCnt=Math.min(nCnt,200); // cadeia termina: núcleo desmontado
+  flash=8;
+  toast('☢ Detonação nuclear: ~'+(kt>=1?kt.toFixed(kt<10?1:0)+' kt':(kt*1000).toFixed(0)+' t')+' de TNT');
+}
+
+// pulso térmico/radiação imediata da detonação nuclear a partir de c (hc: lado da borda da telecinese)
+function nukePulse(c,kt,hc){
+  const cx=c%W,cy=(c/W)|0;
   const Rth=Math.min(260,40+60*Math.cbrt(kt));
   for(let a=0;a<1440;a++){const an=a/1440*6.2832,ux=Math.cos(an),uy=Math.sin(an);
     let x=cx+.5,y=cy+.5,wg=2e5,wn=1e4,heat=true;
     for(let q=0;q<Rth;q++){const px=x,py=y;x+=ux;y+=uy;if(x<1||y<1||x>=W-1||y>=H-1)break;
       if(wallHit(px,py,x,y))break;
       const j=(y|0)*W+(x|0),m=mat[j];
+      if(tkN&&tkM[j]!==hc)break; // pulso contido no campo (ou barrado por ele)
       const r=q+1,amp=1/r;
       radAcc[j]+=(wg+wn*NDOSE)*amp*.02;
       if(kind[m]!==GAS){
@@ -226,10 +240,6 @@ function nuke(c){
         rA[j]+=Math.min(50,wn*amp*NACT[m]*.05);wg*=Math.exp(-MUG[m]);wn*=Math.exp(-3*(NSC[m]+NCT[m]));
       }
     }}
-  rAny=true;radLive=true;
-  for(let n=0;n<nCnt;n++)nW[n]=1;nCnt=Math.min(nCnt,200); // cadeia termina: núcleo desmontado
-  flash=8;
-  toast('☢ Detonação nuclear: ~'+(kt>=1?kt.toFixed(kt<10?1:0)+' kt':(kt*1000).toFixed(0)+' t')+' de TNT');
 }
 
 // ================= vista: nêutrons na sobreposição =================

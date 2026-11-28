@@ -110,9 +110,11 @@ function elecCoef(dt){
     for(let x=1;x<W-1;x++){const i=row+x,ei=epsA[mat[i]]*EPS0,si=sgE[i];
       if(x<W-2){const j=i+1,ej=epsA[mat[j]]*EPS0,sj=sgE[j],e=2*h*ei*ej/(ei+ej);let s=si+sj>0?2*h*si*sj/(si+sj):0;
         if(s&&((xp[i]>=0&&!LEADM[mat[j]])||(xp[j]>=0&&!LEADM[mat[i]])))s=0; // terminal da bobina: esmalte isola de tudo exceto do fio
+        if(s&&tkN&&(tkM[i]||tkM[j]))s=0; // telecinese: sem condução no campo nem pela borda (carga presa congelada)
         eR[i]=e;sR[i]=s;aR[i]=e+s*dt;}
       if(y<H-2){const j=i+W,ej=epsA[mat[j]]*EPS0,sj=sgE[j],e=2*h*ei*ej/(ei+ej);let s=si+sj>0?2*h*si*sj/(si+sj):0;
         if(s&&((xp[i]>=0&&!LEADM[mat[j]])||(xp[j]>=0&&!LEADM[mat[i]])))s=0;
+        if(s&&tkN&&(tkM[i]||tkM[j]))s=0;
         eD[i]=e;sD[i]=s;aD[i]=e+s*dt;}
       else{eD[i]=2*h*ei;sD[i]=2*h*si;aD[i]=eD[i]+sD[i]*dt;} // piso = terra (V=0)
     }}
@@ -305,7 +307,7 @@ function eMag(i){const v=Vf[i];
 const VAPT=5000,QMAX=2e-6,PROP=.35,FLMAX=1500,BK=30,BETA=3,cdI=new Int32Array(N),cdW=new Float64Array(N);
 // razão E/E_rup da célula i (0 se não rompe ou não é dielétrico); th: fração do campo de ruptura exigida
 function brk(i,th){
-  if(fixV[i]||ion[i]>.5)return 0;
+  if(fixV[i]||ion[i]>.5||tkM[i])return 0; // campo externo não penetra a telecinese: sem ruptura dentro
   const m=mat[i],e0=ebA[m];if(!e0||sgE[i]>1)return 0;
   let eb=e0;if(kind[m]===GAS){let r=gd[i]/1.2;if(r<.05)r=.05;eb*=r;} // Paschen (pd alto): E_rup ∝ densidade
   const v=Vf[i];let d,dm=0;
@@ -362,9 +364,9 @@ function elecStep(){
   if(!grow)flashN=0;
   const f=Math.exp(-dt/.05);let vm=0,im=0;
   for(let i=0;i<N;i++){
-    const q=chg[i];if(q>QMAX)chg[i]=QMAX;else if(q<-QMAX)chg[i]=-QMAX; // limite de corona: ε0·E_rup·área
-    if(ion[i]>0&&!grow){const v=ion[i]*f;ion[i]=v<1e-3?0:v;}
-    const t=T[i],mi=mat[i];if(t>1500&&kind[mi]===GAS)T[i]=t-(t-1500)*.3; // resfriamento radiativo/expansão do canal
+    const q=chg[i];if(q>QMAX)chg[i]=QMAX;else if(q<-QMAX)chg[i]=-QMAX; // limite de corona: ε0·E_rup·área; ionização no campo da telecinese não recombina
+    if(ion[i]>0&&!grow&&!tkM[i]){const v=ion[i]*f;ion[i]=v<1e-3?0:v;}
+    const t=T[i],mi=mat[i];if(t>1500&&kind[mi]===GAS&&!tkM[i])T[i]=t-(t-1500)*.3; // resfriamento radiativo/expansão do canal
     else if(t>VAPT&&kind[mi]!==GAS&&!fixV[i]&&!isWall(mi)){convert(i,mi===AGUA||mi===SALMOURA?VAPOR:FUMACA);mxA[i]=0;myA[i]=0;} // vaporização explosiva (⚠️ vapor do material ≈ fumaça)
     if(dom[i]){const a=Vf[i]<0?-Vf[i]:Vf[i];if(a>vm)vm=a;const c=(IxC[i]<0?-IxC[i]:IxC[i])+(IyC[i]<0?-IyC[i]:IyC[i]);if(c>im)im=c;}
   }
@@ -472,7 +474,7 @@ function magStep(){
   for(let y=0;y<H;y++){const cr=(y>>SH)*CW;
     for(let x=0;x<W;x++){const i=y*W+x,m=mat[i],c=cr+(x>>SH);
       if(m===IMA){poleT[i]=-1;const a=mxA[i],b=myA[i];if(a||b){pmx[c]+=a*VOL;pmy[c]+=b*VOL;nP++;magC[c]=1;}}
-      else if(mgA[m]===1&&T[i]<tcA[m])nI++;
+      else if(mgA[m]===1&&T[i]<tcA[m]&&!tkM[i])nI++; // ferro preso na telecinese: blindado, não magnetiza
       const ix=IxC[i],iy=IyC[i];if(ix!==0||iy!==0){cxs[c]+=ix*DX;cys[c]+=iy*DX;const a=(ix<0?-ix:ix)+(iy<0?-iy:iy);if(a>iT)iT=a;}
       if(izOn){const iz=IzC[i];if(iz!==0){jzs[c]+=iz;const a=iz<0?-iz:iz;if(a>jT)jT=a;magC[c]=1;}}
     }}
@@ -487,7 +489,7 @@ function magStep(){
     Bx[c]=inPl?O1r[k]+SELF*pmx[c]:0;By[c]=inPl?O1i[k]+SELF*pmy[c]:0;Bz[c]=curOn?O2r[k]:0;}
   if(nI){let any=false,anyZ=false;
     for(let y=0;y<H;y++){const cr=(y>>SH)*CW;
-      for(let x=0;x<W;x++){const i=y*W+x,m=mat[i];if(mgA[m]!==1||!(T[i]<tcA[m]))continue;const c=cr+(x>>SH);
+      for(let x=0;x<W;x++){const i=y*W+x,m=mat[i];if(mgA[m]!==1||!(T[i]<tcA[m])||tkM[i])continue;const c=cr+(x>>SH);
         const bx=Bx[c],by=By[c],bz=Bz[c],b=Math.sqrt(bx*bx+by*by+bz*bz);
         if(b>1e-9){
           if(chiT[m]){ // sólido: χ no plano pela forma (núcleo comprido ao longo de B magnetiza muito mais); em z, tabela
@@ -517,6 +519,7 @@ function magStep(){
 
 // ---------- força externa em partícula solta: qE (carga) + |M|∇|B| (ferromagnético) ----------
 function extMove(i,m,k,x,y){
+  if(tkM[i]) return false; // telecinese blinda forças qE e M·∇|B|
   let ax=0,ay=0;
   if(magLive&&mgA[m]===1&&T[i]<tcA[m]){const c=(y>>SH)*CW+(x>>SH),b=Bm[c];
     if(b>1e-6){let M=chiA[m]*b/MU0;if(M>msA[m])M=msA[m];const r=rho0[m];ax+=M*gBx[c]/r;ay+=M*gBy[c]/r;}}
@@ -672,6 +675,7 @@ function drawOverlay(fn){
       else{const q=r*.6;oc.beginPath();oc.moveTo(X-q,Y-q);oc.lineTo(X+q,Y+q);oc.moveTo(X+q,Y-q);oc.lineTo(X-q,Y+q);oc.stroke();}}}
   if(view===5) drawAir(oc,sx,sy,dpr,fn); // linhas de vento
   drawGrav(oc,sx,sy,dpr,fn); // poço de potencial, buracos negros, ondas gravitacionais
+  drawTK(oc,sx,sy,dpr,fn); // campo da telecinese
   if(view===6) drawRad(oc,sx,sy,dpr); // nêutrons
   // partículas de corrente
   if(elecLive&&(view===0||view===3)){
