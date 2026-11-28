@@ -154,6 +154,47 @@ function syncBody(b){
   return true;
 }
 
+// células restantes → pedaços conexos (vizinhança 4 na forma local); maior fica em b, demais viram peças novas
+function subBody(b,ks){const nb=newBody(ks.length);
+  ks.forEach((k,q)=>{nb.u[q]=b.u[k];nb.v[q]=b.v[k];nb.ly[q]=b.ly[k];nb.g[q]=b.g[k];nb.bm[q]=b.bm[k];nb.bt[q]=b.bt[k];nb.bs[q]=b.bs[k];
+    nb.ml[2*q]=b.ml[2*k];nb.ml[2*q+1]=b.ml[2*k+1];nb.nt[q]=b.nt[k];});return nb;}
+function mechSplit(b,keep){
+  const key=(u,v)=>(u+32768)*65536+(v+32768),at=new Map();for(const k of keep)at.set(key(b.u[k],b.v[k]),k);
+  const seen=new Set(),comps=[];
+  for(const k0 of keep){if(seen.has(k0))continue;const c=[k0];seen.add(k0);
+    for(let q=0;q<c.length;q++){const k=c[q];for(const [du,dv] of [[1,0],[-1,0],[0,1],[0,-1]]){const n=at.get(key(b.u[k]+du,b.v[k]+dv));
+      if(n!==undefined&&!seen.has(n)){seen.add(n);c.push(n);}}}
+    comps.push(c);}
+  comps.sort((x,y)=>y.length-x.length);
+  const old={X:b.X,Y:b.Y,th:b.th,cx:b.cx,cy:b.cy,vx:b.vx,vy:b.vy,w:b.w};
+  const o2w=(lx,ly)=>{const c=Math.cos(old.th),s=Math.sin(old.th),dx=(lx-old.cx)*DX,dy=(ly-old.cy)*DX;return [old.X+c*dx-s*dy,old.Y+s*dx+c*dy];};
+  const parts=comps.map((c,i)=>{const nb=subBody(b,c);if(i===0){for(const k of ['u','v','ly','g','bm','bt','bs','ml','nt','n'])b[k]=nb[k];massProps(b,true);return b;}
+    massProps(nb,false);nb.th=old.th;[nb.X,nb.Y]=o2w(nb.cx,nb.cy);nb.vx=old.vx-old.w*(nb.Y-old.Y);nb.vy=old.vy+old.w*(nb.X-old.X);nb.w=old.w;
+    nb.oX=nb.X;nb.oY=nb.Y;nb.oth=nb.th;nb.lab=b.lab;addBody(nb);for(let k=0;k<nb.n;k++)if(!nb.ly[k]&&nb.g[k]>=0)bod[nb.g[k]]=nb.id;return nb;});
+  mechKey++;if(parts.length<2)return;
+  // junta vai para o pedaço com célula mais perto do seu ponto (coords locais compartilhadas)
+  const near=(l)=>{let best=parts[0],bd=1e18;for(const p of parts)for(let k=0;k<p.n;k++){const d=(p.u[k]-l[0])**2+(p.v[k]-l[1])**2;if(d<bd){bd=d;best=p;}}return best;};
+  for(const j of joints){if(j.a===b.id&&j.la&&j.t!=='guia'){const p=near(j.la);j.a=p.id;}
+    else if(j.a===b.id&&j.t==='guia'){j.la=[b.cx,b.cy];}
+    if(j.b===b.id&&j.lb){const p=near(j.lb);j.b=p.id;}}
+}
+// borracha: tira juntas e células de peças (frente e fundo) sob o pincel
+function mechErase(cx,cy,r){
+  if(!bodies.length&&!joints.length)return;
+  const r2=r*r+r*.8,in_=t=>{if(t<0)return false;const dx=t%W-cx,dy=(t/W|0)-cy;return dx*dx+dy*dy<=r2;};
+  const wx=(cx+.5)*DX,wy=(cy+.5)*DX,R=(r+1.5)*DX,nj=joints.length;
+  joints=joints.filter(j=>{const p=jPoint(j);return Math.hypot(p[0]-wx,p[1]-wy)>R;});
+  let ch=joints.length<nj;
+  for(const b of [...bodies]){let hit=false;
+    for(let k=0;k<b.n;k++){const t=b.ly[k]?b.nt[k]:b.g[k];if(!in_(t))continue;hit=true;
+      if(!b.ly[k]&&bod[t]===b.id){bod[t]=0;setCell(t,AR,293.15);}b.g[k]=-2;}
+    if(!hit)continue;ch=true;
+    const keep=[];for(let k=0;k<b.n;k++)if(b.g[k]!==-2)keep.push(k);
+    if(!keep.length){delBody(b);continue;}
+    mechSplit(b,keep);}
+  if(ch)mechRefresh();
+}
+
 // ---------- forças ----------
 const NBO=[-1,1,-W,W],NBX=[1,-1,0,0],NBY=[0,0,1,-1]; // vizinho j = i+NBO[d]; força da face aponta de j para i
 function bodyForces(b,out){

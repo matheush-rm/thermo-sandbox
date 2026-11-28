@@ -576,6 +576,7 @@ function paintAt(cx,cy,tl){
   if(tl===MECHT){mechPaint(cx,cy);return;}
   if(tl===CYCL){airCyclone(cx,cy,shiftKey);return;} if(tl===WIND){airWind(cx,cy);return;}
   const r=brush,r2=r*r+r*.8;
+  if(tl===ERASE&&typeof mechErase==='function')mechErase(cx,cy,r);
   for(let dy=-r;dy<=r;dy++)for(let dx=-r;dx<=r;dx++){
     if(!brushSq&&dx*dx+dy*dy>r2) continue;
     const x=cx+dx,y=cy+dy;
