@@ -24,6 +24,19 @@ let tkE=0,tkW=0,tkKt=0,tkVX=0,tkVY=0,tkGX=0,tkGY=0; // tkE: sobrepressão p/ o a
 const tkL=new Int32Array(N),tkD=new Float32Array(N),tkO=new Uint32Array(N),tkCq=new Int32Array(AN),tkCs=new Uint8Array(AN);
 // condução pela borda: só toque com matéria — ar comum encostado não troca calor com o campo
 const tkHF=(i,j)=>mat[i]===AR||mat[j]===AR?0:1;
+// rastreio de onde foi parar o conteúdo de cada célula num puxão (nêutrons em voo acompanham a matéria)
+const tkId=new Int32Array(N).map((_,i)=>i),tkPos=new Int32Array(N),tkTch=new Uint8Array(N),tkTl=new Int32Array(2*N);let tkTn=0;
+function tkSwapT(i,j){tkSwap(i,j);const t=tkId[i];tkId[i]=tkId[j];tkId[j]=t;
+  if(!tkTch[i]){tkTch[i]=1;tkTl[tkTn++]=i;} if(!tkTch[j]){tkTch[j]=1;tkTl[tkTn++]=j;}}
+// move cada nêutron que estava numa célula trocada para onde o conteúdo dela foi; zera o rastreio
+function tkCarryN(){
+  if(!tkTn) return;
+  for(let k=0;k<tkTn;k++){const i=tkTl[k];tkPos[tkId[i]]=i;}
+  for(let n=0;n<nCnt;n++){const x=nX[n]|0,y=nY[n]|0,c=y*W+x;if(!tkTch[c])continue;
+    const d=tkPos[c];nX[n]+=d%W-x;nY[n]+=((d/W)|0)-y;}
+  for(let k=0;k<tkTn;k++){const i=tkTl[k];tkId[i]=i;tkTch[i]=0;}
+  tkTn=0;
+}
 const TK_NB=[-1,1,-W,W,-W-1,-W+1,W-1,W+1];
 // esconde a carga presa do solver elétrico (campo dela não sai do campo) e devolve intacta depois
 const tkQ=new Float64Array(N);let tkQn=0;const tkQi=new Int32Array(N);
@@ -61,10 +74,11 @@ function tkPull(cx,cy){
         if(n>=4&&kind[mat[p+(n&1?1:-1)]]===FIX&&kind[mat[p+(n<6?-W:W)]]===FIX) continue; // não corta quina entre fixos
         const dx=qx+.5-X,dy=qy+.5-Y,sc=dx*dx+dy*dy+rnd()*TK_JIT;
         if(sc<bs){bs=sc;best=q;}}
-      if(best>=0){tkSwap(p,best);tkL[k]=best;pvx[best]=0;pvy[best]=0;moved++;}
+      if(best>=0){tkSwapT(p,best);tkL[k]=best;pvx[best]=0;pvy[best]=0;moved++;}
     }
     if(!moved) break;
   }
+  tkCarryN();
   tkCentroid();
   tkVX+=(tkGX-gx0-tkVX)*.35;tkVY+=(tkGY-gy0-tkVY)*.35; // velocidade do centroide (células/quadro), suavizada
 }
