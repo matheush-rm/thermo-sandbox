@@ -443,8 +443,9 @@ function mechStats(){if(!bodies.length)return '';
   return '<span>peças <b>'+bodies.length+'</b></span>'+(best?'<span>eixo <b>'+(best.w*60/(2*Math.PI)).toFixed(0)+'</b> rpm</span>':'')+
     (Math.abs(pFlu)>1?'<span>fluido→peças <b>'+fmtW(pFlu)+'</b></span>':'')+(Math.abs(pEle)>1?'<span>elétrica <b>'+fmtW(pEle)+'</b></span>':'');}
 // diagrama indicador (P × posição do pistão) no canto: área do laço = trabalho por ciclo; compara com Carnot
+let indShow=true;try{indShow=localStorage.getItem('mechInd')!=='0';}catch(e){}
 function mechIndicator(oc,sx,sy,d){
-  if(!genRefs||ind.length<30||!BY.has(genRefs.pis.id))return;
+  if(!indShow||!genRefs||ind.length<30||!BY.has(genRefs.pis.id))return;
   const X0=118*sx,Y0=6*sy,Wd=76*sx,Hd=48*sy;
   let xmin=1e9,xmax=-1e9,pmax=2e5;for(let k=0;k<ind.length;k+=3){const x=ind[k];if(x<xmin)xmin=x;if(x>xmax)xmax=x;pmax=Math.max(pmax,ind[k+1],ind[k+2]);}
   if(xmax-xmin<1)return;pmax*=1.1;
@@ -481,7 +482,9 @@ function mechReset(){mechSet(null);}
 // ---------- painel ----------
 {const sl=document.getElementById('sLayer'),sj=document.getElementById('sJoint');
   sl.onclick=e=>{const b=e.target.closest('button');if(!b)return;mLayer=+b.dataset.l;sl.querySelectorAll('button').forEach(x=>x.classList.toggle('on',x===b));selectTool(MECHT);};
-  sj.onclick=e=>{const b=e.target.closest('button');if(!b)return;jMode=b.dataset.j;sj.querySelectorAll('button').forEach(x=>x.classList.toggle('on',x===b));selectTool(JNTT);};}
+  sj.onclick=e=>{const b=e.target.closest('button');if(!b)return;jMode=b.dataset.j;sj.querySelectorAll('button').forEach(x=>x.classList.toggle('on',x===b));selectTool(JNTT);};
+  const si=document.getElementById('sInd'),indSet=()=>si.querySelectorAll('button').forEach(x=>x.classList.toggle('on',(x.dataset.v==='1')===indShow));indSet();
+  si.onclick=e=>{const b=e.target.closest('button');if(!b)return;indShow=b.dataset.v==='1';indSet();try{localStorage.setItem('mechInd',indShow?'1':'0');}catch(e){}};}
 
 // =====================================================================
 //  GERADOR: indução de Faraday entre ímãs das peças e bobinas (⊙/⊗)

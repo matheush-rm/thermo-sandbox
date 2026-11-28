@@ -713,6 +713,14 @@ function drawOverlay(fn){
     oc.font=(11*dpr)+'px ui-monospace,monospace';oc.fillStyle='rgba(0,0,0,.65)';const tw=oc.measureText(lbl).width;
     const lx=(Math.max(sp.x0,sp.x1)+1)*sx+4*dpr,ly=(Math.max(sp.y0,sp.y1)+1)*sy+4*dpr;oc.fillRect(lx,ly,tw+8*dpr,16*dpr);oc.fillStyle='#fff';oc.fillText(lbl,lx+4*dpr,ly+12*dpr);}
   mechOverlay(oc,sx,sy,dpr); // juntas e marcação de peças (mech.js)
+  // bobina sem exatamente 2 terminais não conduz (ramo aberto ou espiras em curto): aviso na tela, acima da bobina
+  for(const C of coils){if(C.ng===2||!C.cells.length)continue;
+    let x0=W,x1=0,y0=H;for(const i of C.cells){const x=i%W,y=i/W|0;if(x<x0)x0=x;if(x>x1)x1=x;if(y<y0)y0=y;}
+    const msg=C.ng===0?'⚠ bobina solta: encoste cobre nas 2 pontas':C.ng===1?'⚠ bobina com 1 terminal: cobre encosta só nas 2 pontas':'⚠ bobina com '+C.ng+' terminais: cobre encosta só nas 2 pontas';
+    oc.font=(11*dpr)+'px system-ui,sans-serif';oc.textAlign='center';oc.textBaseline='bottom';
+    const X=(x0+x1+1)/2*sx,Y=y0*sy-3*dpr,tw=oc.measureText(msg).width;
+    oc.fillStyle='rgba(20,16,10,.85)';oc.fillRect(X-tw/2-4*dpr,Y-14*dpr,tw+8*dpr,15*dpr);
+    oc.fillStyle='#ffcf5a';oc.fillText(msg,X,Y);}
   // célula fixada no inspetor
   if(pinI>=0){const x=pinI%W,y=pinI/W|0;oc.strokeStyle='rgba(76,195,255,.95)';oc.lineWidth=1.5*dpr;
     const pd=Math.max(sx,6*dpr);oc.strokeRect((x+.5)*sx-pd/2-2*dpr,(y+.5)*sy-pd/2-2*dpr,pd+4*dpr,pd+4*dpr);}
