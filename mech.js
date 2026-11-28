@@ -446,7 +446,7 @@ function mechStats(){if(!bodies.length)return '';
 let indShow=false;try{indShow=localStorage.getItem('mechInd')==='1';}catch(e){}
 function mechIndicator(oc,sx,sy,d){
   if(!indShow||!genRefs||ind.length<30||!BY.has(genRefs.pis.id))return;
-  const X0=118*sx,Y0=6*sy,Wd=76*sx,Hd=48*sy;
+  const X0=118*sx,Y0=2*sy,Wd=76*sx,Hd=43*sy;
   let xmin=1e9,xmax=-1e9,pmax=2e5;for(let k=0;k<ind.length;k+=3){const x=ind[k];if(x<xmin)xmin=x;if(x>xmax)xmax=x;pmax=Math.max(pmax,ind[k+1],ind[k+2]);}
   if(xmax-xmin<1)return;pmax*=1.1;
   oc.fillStyle='rgba(10,14,22,.82)';oc.fillRect(X0,Y0,Wd,Hd);oc.strokeStyle='rgba(255,255,255,.25)';oc.lineWidth=1*d;oc.strokeRect(X0,Y0,Wd,Hd);
@@ -580,6 +580,18 @@ PRESETS.steam=function(){
   const ecs=new Set();lineCells(120.5+vd,87.5,ex,ey,2,(x,y)=>{ecs.add(y*W+x);});
   for(const i of ecs)if(kind[mat[i]]===GAS)setCell(i,ACO,T0A[ACO]);
   const ecc=mkBody((x,y)=>ecs.has(y*W+x)&&mat[y*W+x]===ACO,1);
+  // --- bomba de alimentação (repõe a água que sai como vapor) ---
+  // êmbolo preso à haste do pistão (curso 20); válvula = 3º êmbolo na haste da válvula de distribuição (90° defasada):
+  // pistão indo à direita (câmara cresce, aspira) → câmara ligada ao tanque; voltando → ligada à caldeira.
+  // A bomba é uma ilha: não encosta na caixa de vapor nem no cilindro (só as hastes, no fundo, cruzam o vão) — em 2D um
+  // cano da caixa até a caldeira fecharia, junto com o tubo de vapor, a região de um dos escapes.
+  B(120,48,192,66,ACO);B(122,48,190,64,AR);B(122,52,190,64,AGUA,293.15);        // tanque aberto em cima (reabastecer pintando água)
+  B(115,84,128,90,ACO);B(116,87,127,87,AR);                                     // caixa da válvula da bomba (1 linha)
+  B(125,67,127,83,ACO);B(126,65,126,86,AR);B(122,87,127,87,AGUA,293.15);B(126,65,126,86,AGUA,293.15); // tanque → metade direita
+  B(14,69,118,71,ACO);B(14,69,16,117,ACO);B(116,69,118,83,ACO);                 // recalque: metade esquerda → sobe → caldeira por cima
+  B(15,70,117,70,AR);B(15,70,15,119,AR);B(117,70,117,86,AR);
+  B(119,91,124,95,ACO);B(103,96,124,98,ACO);B(103,99,139,101,ACO);B(104,100,139,100,AR); // janela → câmara; cilindro da bomba (aberto à direita = respiro)
+  B(121,88,122,97,AGUA,293.15);B(104,97,122,97,AGUA,293.15);B(104,98,104,100,AGUA,293.15);B(105,100,105,100,AGUA,293.15);
   for(let y=FY-FR;y<=FY+FR;y++)for(let x=FX-FR;x<=FX+FR;x++)if(inF(x,y))setCell(y*W+x,ACO,T0A[ACO]);
   magRect(FX-2,FY-FR+2,FX+1,FY+FR-3,1);
   const vol=mkBody(inF,0);
@@ -587,12 +599,14 @@ PRESETS.steam=function(){
   // hastes no fundo: em 2D uma haste na frente cortaria o cilindro/caixa em 2 metades; o fundo atravessa a parede (gaxeta)
   // (células da haste dentro da parede ficam de fora: a peça não precisa ser contínua)
   const rodS=new Set();for(let y=102;y<=103;y++)for(let x=72;x<=123;x++)if(kind[mat[y*W+x]]===GAS)rodS.add(y*W+x); // não fura paredes/tubos
-  const pisF=(x,y)=>x>=68&&x<=71&&y>=96&&y<=109,rodF=(x,y)=>rodS.has(y*W+x);
-  B(68,96,71,109,ACO);for(const i of rodS)setCell(i,ACO,T0A[ACO]);
+  const pisF=(x,y)=>(x>=68&&x<=71&&y>=96&&y<=109)||(y===100&&x>=106&&x<=108),rodF=(x,y)=>rodS.has(y*W+x); // + êmbolo da bomba
+  B(68,96,71,109,ACO);B(106,100,108,100,ACO);for(const i of rodS)setCell(i,ACO,T0A[ACO]);
   const pis=mkBody((x,y)=>pisF(x,y)||rodF(x,y),(x,y)=>rodF(x,y)?1:0);
   // válvula: 2 êmbolos + ligação + haste
-  const landF=(x,y)=>y>=85&&y<=89&&((x>=63+vd&&x<=65+vd)||(x>=96+vd&&x<=98+vd)),stemF=(x,y)=>y===87&&x>=66+vd&&x<=120+vd&&(x<111||x>112)&&!landF(x,y);
-  B(63+vd,85,65+vd,89,ACO);B(96+vd,85,98+vd,89,ACO);for(let x=66+vd;x<=120+vd;x++)if(stemF(x,87))setCell(87*W+x,ACO,T0A[ACO]);
+  const landF=(x,y)=>(y>=85&&y<=89&&((x>=63+vd&&x<=65+vd)||(x>=96+vd&&x<=98+vd)))||(y===87&&x===123+vd);
+  const stS=new Set();for(let x=66+vd;x<=122+vd;x++)if(kind[mat[87*W+x]]===GAS&&!landF(x,87))stS.add(87*W+x); // haste não fura paredes
+  const stemF=(x,y)=>stS.has(y*W+x);
+  B(63+vd,85,65+vd,89,ACO);B(96+vd,85,98+vd,89,ACO);B(123+vd,87,123+vd,87,ACO);for(const i of stS)setCell(i,ACO,T0A[ACO]);
   const val=mkBody((x,y)=>landF(x,y)||stemF(x,y),(x,y)=>stemF(x,y)?1:0);
   // juntas
   jAdd('eixo',vol,null,vol.X/DX,vol.Y/DX);
