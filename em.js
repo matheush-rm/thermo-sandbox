@@ -730,5 +730,9 @@ function drawOverlay(fn){
 }
 
 // ================= inicialização =================
-fitOv();lid=true;updLidBtn();PRESETS.blast();setAir(true);setBlast(true);updateLegend();
+fitOv();lid=true;updLidBtn();
+{const q=new URLSearchParams(location.search).get('cenario');
+ if(q&&Object.hasOwn(PRESETS,q)){setLid(false);PRESETS[q]();}
+ else{PRESETS.blast();setAir(true);setBlast(true);}}
+updateLegend();
 requestAnimationFrame(loop);
