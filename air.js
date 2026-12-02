@@ -294,6 +294,32 @@ function flyStep(){
           fx+=sx;fy+=sy;const j=((fy|0)*W)+(fx|0);
           if(j===i) continue;
           if(fx<1||fx>=W-1||fy<1||fy>=H-1||kind[mat[j]]!==GAS||(tkN&&tkM[i]!==tkM[j])){ // borda da telecinese = parede
+            // colisão com matéria móvel (líquido/pó/sólido solto): transfere momento ∝ ρᵢ/(ρᵢ+ρⱼ), respinga e empurra
+            if(fx>=1&&fx<W-1&&fy>=1&&fy<H-1&&!(tkN&&tkM[i]!==tkM[j])&&!bod[j]){
+              const kj=kind[mat[j]];
+              if(kj===LIQ||kj===POW||kj===MOV){
+                const ri=densOf(i),rj=densOf(j),f=ri/(ri+rj);
+                let jvx=pvx[j]+vx*f*.85,jvy=pvy[j]+vy*f*.85;
+                if(kj===LIQ){jvx+=(rnd()-.5)*s*f*.5;jvy-=(vy<0?-vy:vy)*f*.25;}
+                const jv=Math.hypot(jvx,jvy); if(jv>FLY_MAX){jvx*=FLY_MAX/jv;jvy*=FLY_MAX/jv;}
+                pvx[j]=jvx;pvy[j]=jvy;any=true;
+                if(kj===LIQ&&ri>rj*.6){ // mergulha no líquido deslocando gota para o gás vizinho (respingo)
+                  const d=rnd()<.5?1:-1,jx=j%W,jy=(j/W)|0;
+                  let sp=-1;
+                  const c0=j-W,c1=j+d,c2=j-W+d,c3=j-d;
+                  if(jy>1&&kind[mat[c0]]===GAS&&!(tkN&&tkM[j]!==tkM[c0])) sp=c0;
+                  else if(jx+d>=1&&jx+d<W-1&&kind[mat[c1]]===GAS&&!(tkN&&tkM[j]!==tkM[c1])) sp=c1;
+                  else if(jy>1&&jx+d>=1&&jx+d<W-1&&kind[mat[c2]]===GAS&&!(tkN&&tkM[j]!==tkM[c2])) sp=c2;
+                  else if(jx-d>=1&&jx-d<W-1&&kind[mat[c3]]===GAS&&!(tkN&&tkM[j]!==tkM[c3])) sp=c3;
+                  if(sp>=0){swap(j,sp);swap(i,j);i=j;const dr=1-(1-f)*.55;vx*=dr;vy*=dr;pvx[i]=vx;pvy[i]=vy;continue;}
+                  if(ri>rj){swap(i,j);i=j;const dr=1-(1-f)*.65;vx*=dr;vy*=dr;pvx[i]=vx;pvy[i]=vy;break;}
+                }else if((kj===POW||kj===MOV)&&f>.25){ // empurra 1 célula adiante se houver gás
+                  const j2=j+(j-i),x2=j2%W,y2=(j2/W)|0;
+                  if(x2>=1&&x2<W-1&&y2>=1&&y2<H-1&&!bod[j2]&&kind[mat[j2]]===GAS&&!(tkN&&tkM[j]!==tkM[j2])){
+                    swap(j,j2);swap(i,j);i=j;const dr=1-(1-f)*.8;vx*=dr;vy*=dr;pvx[i]=vx;pvy[i]=vy;break;}
+                }
+              }
+            }
             if(gLoc[i]&&gTa[i]>1e-4){ // gravidade local (grav.js): "chão" e "acima" relativos a g, não ao eixo y
               const a=gTa[i],ux=gTx[i]/a,uy=gTy[i]/a,vp=vx*ux+vy*uy,vq=vx*uy-vy*ux,o=gO[i],jg=i+GDIR[o],ju=i-GDIR[o];
               if(vp>=0&&kind[mat[jg]]!==GAS){pvx[i]=0;pvy[i]=0;break;} // pousou: escorrega/espalha em gravMove

@@ -249,7 +249,19 @@ function moveStep(){
         if(ri>rj){
           let p=(ri-rj)/ri*40; if(p>1)p=1;
           if(k===LIQ)p*=mobOf(i,m); if(kj===LIQ)p*=mobOf(j,mj);
-          if(rnd()<p*gf){swap(i,j);continue;}
+          if(rnd()<p*gf){
+            // sólido/pó afundando em líquido: desloca o líquido para o lado (gás vizinho) em vez de fazê-lo atravessar o sólido
+            if(kj===LIQ&&(k===MOV||k===POW)&&!(tkN&&tkM[i]!==tkM[j])){
+              const s0=rnd()<.5?1:-1;let esc=-1;
+              const e1=j+s0,e2=j-s0,e3=i+s0,e4=i-s0;
+              if(kind[mat[e1]]===GAS&&mv[e1]!==stamp&&!(tkN&&tkM[j]!==tkM[e1])) esc=e1;
+              else if(kind[mat[e2]]===GAS&&mv[e2]!==stamp&&!(tkN&&tkM[j]!==tkM[e2])) esc=e2;
+              else if(kind[mat[e3]]===GAS&&mv[e3]!==stamp&&!(tkN&&tkM[j]!==tkM[e3])) esc=e3;
+              else if(kind[mat[e4]]===GAS&&mv[e4]!==stamp&&!(tkN&&tkM[j]!==tkM[e4])) esc=e4;
+              if(esc>=0){swap(j,esc);swap(i,j);continue;}
+            }
+            swap(i,j);continue;
+          }
         }
       }
       if(k===MOV) continue;
@@ -568,7 +580,7 @@ function stateStep(){
 }
 
 // ================= ferramentas =================
-let brush=4,tool=AGUA,tool2=ERASE,drawing=false,erasing=false,shiftKey=false,curX=-1,curY=-1,lastX=-1,lastY=-1,hoverI=-1;
+let brush=4,tool=AGUA,tool2=ERASE,drawBtns=0,ptrBtns=0,ptrId=null,shiftKey=false,curX=-1,curY=-1,lastX=-1,lastY=-1,hoverI=-1;
 let brushSq=false; // pincel quadrado
 function paintAt(cx,cy,tl){
   if(tl===GRAVT){gravPaint(cx,cy,shiftKey);return;}
@@ -1234,7 +1246,7 @@ addEventListener('keydown',e=>{
   if(e.key==='['||e.key===']'){brushEl0.value=+brushEl0.value+(e.key===']'?1:-1);brushEl0.oninput();}
   if(e.key==='+'||e.key==='=')setLz(lzI-1);
   if(e.key==='-')setLz(lzI+1);
-  if(e.key==='Escape'){pinI=-1;if(shapePrev){shapePrev=null;drawing=false;}}
+  if(e.key==='Escape'){pinI=-1;if(shapePrev){drawBtns&=~shapePrev.b;shapePrev=null;}}
 });
 addEventListener('keyup',e=>{if(e.key==='Shift'){shiftKey=false;constrainShape();}});
 
@@ -1331,7 +1343,7 @@ const touches=new Map();let pinch=null,touchLock=false;
 function pinchInfo(){const [a,b]=[...touches.values()];return {d:Math.hypot(a.x-b.x,a.y-b.y)||1,x:(a.x+b.x)/2,y:(a.y+b.y)/2};}
 function touchDown(e){touches.set(e.pointerId,{x:e.clientX,y:e.clientY});
   if(touches.size<2)return touchLock;
-  if(drawing||shapePrev){drawing=false;shapePrev=null;if(undoS.length){restore(undoS.pop());updHist();}}
+  if(drawBtns||shapePrev){tkClear();drawBtns=0;ptrBtns=0;ptrId=null;shapePrev=null;if(undoS.length){restore(undoS.pop());updHist();}}
   pinch={d0:pinchInfo().d,b0:+brushEl0.value};touchLock=true;return true;}
 function touchMove(e){if(!touches.has(e.pointerId))return false;touches.set(e.pointerId,{x:e.clientX,y:e.clientY});
   if(!pinch||touches.size<2)return touchLock;
@@ -1340,35 +1352,63 @@ function touchMove(e){if(!touches.has(e.pointerId))return false;touches.set(e.po
   brushEl.style.left=(p.x-sr.left)+'px';brushEl.style.top=(p.y-sr.top)+'px';return true;}
 function touchUp(e){if(!touches.delete(e.pointerId))return false;const was=touchLock;
   if(touches.size<2)pinch=null;if(!touches.size){touchLock=false;brushEl.style.display='none';hoverI=-1;}return was;}
+let mechUnb=false;
+function startBtn(b){
+  const tl=b===2?tool2:tool;
+  if(tl===WIND){windDX=0;windDY=0;windS=0;}
+  if(!drawBtns){lastX=curX;lastY=curY;pushUndo();}
+  strokeId=strokeId>=65535?1:strokeId+1;
+  if(tl===TKT){if(!tkN)tkGrab(curX,curY);drawBtns|=b;return;} // ignora modo de desenho: campo sempre = pincel
+  if(tl===JNTT){mechJointDown(curX,curY);drawBtns|=b;return;}
+  if(tl===MECHT){mechUnb=shiftKey;mechPaint(curX,curY);drawBtns|=b;return;} // pincel livre sempre
+  if(drawMode==='fill'){bucket(curX,curY,tl);return;}
+  drawBtns|=b;
+  if(!isFree()){if(!shapePrev)shapePrev={md:drawMode,x0:curX,y0:curY,x1:curX,y1:curY,cx:curX,cy:curY,ow:shiftKey,b,tl};return;}
+  if(!CONT[tl]) paintAt(curX,curY,tl);
+}
+function endBtn(b){
+  if(!(drawBtns&b))return;
+  drawBtns&=~b;
+  const tl=b===2?tool2:tool;
+  if(tl===TKT&&!(drawBtns&&(drawBtns===2?tool2:tool)===TKT))tkRelease();
+  if(tl===MECHT)mechEndStroke(mechUnb);
+  else if(tl===JNTT)mechJointUp(curX,curY);
+  if(shapePrev&&shapePrev.b===b){const sp=shapePrev;shapePrev=null;const sk=shiftKey;shiftKey=sp.ow;paintShape(sp.md,sp.x0,sp.y0,sp.x1,sp.y1,sp.tl);shiftKey=sk;}
+}
+function syncBtns(mask){
+  const rem=ptrBtns&~mask,add=mask&~ptrBtns;
+  ptrBtns=mask;
+  if(rem&1)endBtn(1);if(rem&2)endBtn(2);
+  if(add&1)startBtn(1);if(add&2)startBtn(2);
+}
 stage.addEventListener('pointerdown',e=>{stage.setPointerCapture(e.pointerId);updBrush(e);
   if(e.pointerType==='touch'&&touchDown(e))return;
   if(e.button===1){e.preventDefault();return;}
   if(e.ctrlKey||e.metaKey){pinI=hoverI;return;}
-  shiftKey=e.shiftKey;erasing=e.button===2;
-  if((erasing?tool2:tool)===WIND){windDX=0;windDY=0;windS=0;}lastX=curX;lastY=curY;
-  strokeId=strokeId>=65535?1:strokeId+1;pushUndo();
-  const tl=erasing?tool2:tool;
-  if(tl===TKT){tkGrab(curX,curY);drawing=true;return;} // ignora modo de desenho: campo sempre = pincel
-  if(tl===JNTT){mechJointDown(curX,curY);drawing=true;return;}
-  if(tl===MECHT){mechUnb=shiftKey;mechPaint(curX,curY);drawing=true;return;} // pincel livre sempre
-  if(drawMode==='fill'){bucket(curX,curY,tl);return;}
-  drawing=true;
-  if(!isFree()){shapePrev={md:drawMode,x0:curX,y0:curY,x1:curX,y1:curY,cx:curX,cy:curY,ow:shiftKey};return;}
-  if(!CONT[tl]) paintAt(curX,curY,tl);});
+  shiftKey=e.shiftKey;ptrId=e.pointerId;
+  let mask=e.pointerType==='touch'?1:(e.buttons&3);
+  if(!mask&&(e.button===0||e.button===2))mask=e.button===2?2:1;
+  syncBtns(mask);});
 stage.addEventListener('pointermove',e=>{
   if(e.pointerType==='touch'&&touchMove(e))return;
   updBrush(e);shiftKey=e.shiftKey;
-  if(shapePrev){shapePrev.cx=curX;shapePrev.cy=curY;constrainShape();return;}
-  if(drawing){const tl=erasing?tool2:tool;if(!CONT[tl]&&tl!==JNTT&&tl!==TKT)paintLine(lastX,lastY,curX,curY,tl);lastX=curX;lastY=curY;}});
+  if(shapePrev){shapePrev.cx=curX;shapePrev.cy=curY;constrainShape();}
+  if(drawBtns){
+    for(const b of [1,2])if(drawBtns&b){const tl=b===2?tool2:tool;if((isFree()||tl===MECHT)&&!CONT[tl]&&tl!==JNTT&&tl!==TKT)paintLine(lastX,lastY,curX,curY,tl);}
+    lastX=curX;lastY=curY;
+  }
+  if(ptrId===e.pointerId&&e.pointerType!=='touch')syncBtns(e.buttons&3);});
 // Shift durante arrasto: linha só horiz./vert.; retângulo/elipse quadrado/círculo. Sobrescrever em formas = Shift no clique inicial
 function constrainShape(){const sp=shapePrev;if(!sp)return;let dx=sp.cx-sp.x0,dy=sp.cy-sp.y0;
   if(shiftKey){if(sp.md==='line'){if(Math.abs(dx)>=Math.abs(dy))dy=0;else dx=0;}
     else{const d=Math.max(Math.abs(dx),Math.abs(dy));dx=(dx<0?-1:1)*d;dy=(dy<0?-1:1)*d;}}
   sp.x1=sp.x0+dx;sp.y1=sp.y0+dy;}
-let mechUnb=false;
-const endDraw=()=>{tkRelease();if(drawing){const tl=erasing?tool2:tool;if(tl===MECHT)mechEndStroke(mechUnb);else if(tl===JNTT)mechJointUp(curX,curY);}if(shapePrev){const sp=shapePrev;shapePrev=null;const sk=shiftKey;shiftKey=sp.ow;paintShape(sp.md,sp.x0,sp.y0,sp.x1,sp.y1,erasing?tool2:tool);shiftKey=sk;}drawing=false;};
-const endPtr=e=>{if(e.pointerType==='touch'&&touchUp(e))return;endDraw();};
+const endPtr=e=>{if(e.pointerType==='touch'&&touchUp(e))return;
+  if(ptrId!==null&&e.pointerId!==ptrId)return;
+  const mask=e.type==='pointercancel'||e.pointerType==='touch'?0:(e.buttons&3);
+  syncBtns(mask);if(!mask)ptrId=null;};
 stage.addEventListener('pointerup',endPtr);stage.addEventListener('pointercancel',endPtr);
+stage.addEventListener('lostpointercapture',e=>{if(e.pointerId===ptrId){syncBtns(0);ptrId=null;}});
 stage.addEventListener('pointerleave',()=>{brushEl.style.display='none';hoverI=-1;});
 stage.addEventListener('auxclick',e=>{if(e.button===1)e.preventDefault();});
 
@@ -1490,11 +1530,18 @@ let last=performance.now(),fps=60,frameN=0,simMs=0;
 function loop(now){
   const dt=now-last;last=now;fps+=(1000/Math.max(dt,1)-fps)*.05;
   const t0=performance.now();
-  if(tkN&&drawing) tkPull(curX,curY); // conteúdo puxado para o cursor (também pausado e fora da tela)
+  const hasTk=(drawBtns&1)&&tool===TKT||(drawBtns&2)&&tool2===TKT;
+  if(tkN&&hasTk) tkPull(curX,curY); // conteúdo puxado para o cursor (também pausado e fora da tela)
   if(!paused){
-    if(drawing&&curX>=0&&(isFree()||(erasing?tool2:tool)===MECHT)){const tl=erasing?tool2:tool;paintAt(curX,curY,tl);}
+    if(drawBtns&&curX>=0){
+      if((drawBtns&1)&&(isFree()||tool===MECHT)) paintAt(curX,curY,tool);
+      if((drawBtns&2)&&(isFree()||tool2===MECHT)) paintAt(curX,curY,tool2);
+    }
     stepAcc+=steps;while(stepAcc>=1){stepAcc--;simStep();}
-  }else if(drawing&&curX>=0&&CONT[erasing?tool2:tool]&&isFree()){paintAt(curX,curY,erasing?tool2:tool);}
+  }else if(drawBtns&&curX>=0&&isFree()){
+    if((drawBtns&1)&&CONT[tool]) paintAt(curX,curY,tool);
+    if((drawBtns&2)&&CONT[tool2]) paintAt(curX,curY,tool2);
+  }
   if((frameN&3)===0) magStep();
   const t1=performance.now();simMs+=(t1-t0-simMs)*.1;
   render(); drawOverlay(frameN); drawLoupe();
