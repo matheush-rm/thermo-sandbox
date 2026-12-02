@@ -19,7 +19,7 @@
 // rendimento das explosões (onda de Mills: quebra, arremessa, incendeia), pulso térmico/radiação de detonação nuclear,
 // sobrepressão (explosões, vaporização, gás preso) no campo de ar; o calor do conteúdo não esfria enquanto preso.
 // ⚠️ Assumido: puxão de até TK_SPD células/quadro; ruído TK_JIT (fluidez).
-const TK_SPD=5,TK_JIT=1.6,TK_THROW=.6;
+const TK_SPD=5,TK_JIT=1.6,TK_THROW=1;
 let tkE=0,tkW=0,tkKt=0,tkVX=0,tkVY=0,tkGX=0,tkGY=0; // tkE: sobrepressão p/ o ar · tkW: kg TNT · tkKt: kt nuclear (pulso) · tkG: centroide
 const tkL=new Int32Array(N),tkD=new Float32Array(N),tkO=new Uint32Array(N),tkCq=new Int32Array(AN),tkCs=new Uint8Array(AN);
 // condução pela borda: só toque com matéria — ar comum encostado não troca calor com o campo
@@ -80,14 +80,14 @@ function tkPull(cx,cy){
   }
   tkCarryN();
   tkCentroid();
-  tkVX+=(tkGX-gx0-tkVX)*.35;tkVY+=(tkGY-gy0-tkVY)*.35; // velocidade do centroide (células/quadro), suavizada
+  tkVX+=(tkGX-gx0-tkVX)*.6;tkVY+=(tkGY-gy0-tkVY)*.6; // velocidade do centroide (células/quadro), suavizada
 }
 // solta: conteúdo livre, embalo do arrasto, energia guardada → ar
 function tkRelease(){
   if(!tkN) return;
   const sp=Math.max(.5,steps);let vx=tkVX/sp*TK_THROW,vy=tkVY/sp*TK_THROW;
   const v=Math.hypot(vx,vy);if(v>FLY_MAX){vx*=FLY_MAX/v;vy*=FLY_MAX/v;}
-  const fly=v>.1;let nc=0;
+  const fly=v>.08;let nc=0;
   tkCentroid(); // centro da energia guardada: célula presa mais próxima do centroide
   const gx=tkGX,gy=tkGY;let cc=-1,bd=1e9;
   for(let q=0;q<tkN;q++){const i=tkL[q];
@@ -95,7 +95,7 @@ function tkRelease(){
     {const dx=i%W-gx,dy=((i/W)|0)-gy,d=dx*dx+dy*dy;if(d<bd){bd=d;cc=i;}}
     const c=AF[i],k=kind[mat[i]];
     if(!tkCs[c]){tkCs[c]=1;tkCq[nc++]=c;}
-    if(k===GAS){if(airOn){const e=P[i]-PATM;if(e>0)aInj[c]+=e*.25;}} // gás pressurizado se expande
+    if(k===GAS){if(airOn){const e=P[i]-PATM;if(e>0)aInj[c]+=e*.25;if(fly){avx[c]=vx/AC;avy[c]=vy/AC;}}} // gás pressurizado se expande e mantém o embalo
     else if(fly&&k!==FIX){pvx[i]=vx;pvy[i]=vy;flyOn=true;}
   }
   if(airOn&&tkE>0&&nc){const e=tkE/nc;for(let k=0;k<nc;k++)aInj[tkCq[k]]+=e;}

@@ -227,7 +227,7 @@ function moveStep(){
     const row=y*W,ltr=rnd()<.5;
     for(let xx=1;xx<W-1;xx++){
       const x=ltr?xx:W-1-xx,i=row+x;
-      if(mv[i]===stamp||bod[i]) continue; // célula de peça rígida: move em mechStep
+      if(mv[i]===stamp||bod[i]||pvx[i]||pvy[i]) continue; // célula de peça rígida (mechStep) ou em voo balístico (flyStep)
       if(gLoc[i]&&gravMove(i,x,y)) continue; // gravidade local (grav.js)
       const m=mat[i],k=kind[m];
       if(k===FIX) continue;
@@ -1359,7 +1359,7 @@ stage.addEventListener('pointermove',e=>{
   if(e.pointerType==='touch'&&touchMove(e))return;
   updBrush(e);shiftKey=e.shiftKey;
   if(shapePrev){shapePrev.cx=curX;shapePrev.cy=curY;constrainShape();return;}
-  if(drawing){const tl=erasing?tool2:tool;if(!CONT[tl]&&tl!==JNTT)paintLine(lastX,lastY,curX,curY,tl);lastX=curX;lastY=curY;}});
+  if(drawing){const tl=erasing?tool2:tool;if(!CONT[tl]&&tl!==JNTT&&tl!==TKT)paintLine(lastX,lastY,curX,curY,tl);lastX=curX;lastY=curY;}});
 // Shift durante arrasto: linha só horiz./vert.; retângulo/elipse quadrado/círculo. Sobrescrever em formas = Shift no clique inicial
 function constrainShape(){const sp=shapePrev;if(!sp)return;let dx=sp.cx-sp.x0,dy=sp.cy-sp.y0;
   if(shiftKey){if(sp.md==='line'){if(Math.abs(dx)>=Math.abs(dy))dy=0;else dx=0;}
@@ -1490,7 +1490,7 @@ let last=performance.now(),fps=60,frameN=0,simMs=0;
 function loop(now){
   const dt=now-last;last=now;fps+=(1000/Math.max(dt,1)-fps)*.05;
   const t0=performance.now();
-  if(tkN&&drawing&&curX>=0) tkPull(curX,curY); // conteúdo puxado para o cursor (também pausado)
+  if(tkN&&drawing) tkPull(curX,curY); // conteúdo puxado para o cursor (também pausado e fora da tela)
   if(!paused){
     if(drawing&&curX>=0&&(isFree()||(erasing?tool2:tool)===MECHT)){const tl=erasing?tool2:tool;paintAt(curX,curY,tl);}
     stepAcc+=steps;while(stepAcc>=1){stepAcc--;simStep();}

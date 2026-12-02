@@ -260,38 +260,52 @@ function explodeStep(){
 
 // ================= detritos balísticos =================
 // grãos/líquidos com momento próprio: voam em linha reta por células de gás, gravidade + arrasto, ricocheteiam/perdem energia ao colidir
-const FLYK=160,FLY_MAX=4;let flyOn=false;
+const FLYK=160,FLY_MAX=5;let flyOn=false;
 function flyStep(){
   if(!flyOn) return;
-  stamp=stamp>=255?1:stamp+1;
-  const g=.04*gm;let any=false;
-  for(let y=H-2;y>=1;y--){const row=y*W;
-    for(let x=1;x<W-1;x++){let i=row+x;
-      let vx=pvx[i],vy=pvy[i]; if(vx===0&&vy===0) continue;
-      const m=mat[i],k=kind[m];
+  let qMask=0,x0=W,x1=0,y0=H,y1=0;
+  for(let y=1;y<H-1;y++){const row=y*W;
+    for(let x=1;x<W-1;x++){const i=row+x,vx=pvx[i],vy=pvy[i];
+      if(vx===0&&vy===0) continue;
+      const k=kind[mat[i]];
       if(k===GAS||k===FIX||bod[i]){pvx[i]=0;pvy[i]=0;continue;}
-      if(mv[i]===stamp) continue;
-      vx+=gfx[i];vy+=g+gfy[i];vx*=.97;vy*=.97; // + gravidade local (grav.js)
-      const s=Math.abs(vx)>Math.abs(vy)?Math.abs(vx):Math.abs(vy);
-      if(s<.08){pvx[i]=0;pvy[i]=0;continue;}
-      any=true;pvx[i]=vx;pvy[i]=vy;
-      let n=s|0; if(rnd()<s-n) n++;
-      const sx=vx/s,sy=vy/s;let fx=x+.5,fy=y+.5;
-      for(let q=0;q<n;q++){
-        fx+=sx;fy+=sy;const j=((fy|0)*W)+(fx|0);
-        if(j===i) continue;
-        if(fx<1||fx>=W-1||fy<1||fy>=H-1||kind[mat[j]]!==GAS||mv[j]===stamp||(tkN&&tkM[i]!==tkM[j])){ // borda da telecinese = parede
-          if(gLoc[i]&&gTa[i]>1e-4){ // gravidade local (grav.js): "chão" e "acima" relativos a g, não ao eixo y
-            const a=gTa[i],ux=gTx[i]/a,uy=gTy[i]/a,vp=vx*ux+vy*uy,vq=vx*uy-vy*ux,o=gO[i],jg=i+GDIR[o],ju=i-GDIR[o];
-            if(vp>=0&&kind[mat[jg]]!==GAS){pvx[i]=0;pvy[i]=0;break;} // pousou: escorrega/espalha em gravMove
-            if((vq<0?-vq:vq)>(vp<0?-vp:vp)&&ju>=W&&ju<N-W&&kind[mat[ju]]===GAS&&mv[ju]!==stamp&&!(tkN&&tkM[i]!==tkM[ju])){swap(i,ju);i=ju;fx=i%W+.5;fy=(i/W|0)+.5;pvx[i]*=.85;pvy[i]*=.85;continue;}
-            pvx[i]*=.45;pvy[i]*=.45;break;}
-          // arraste de superfície: bloqueado na horizontal → sobe na diagonal se houver gás (ondas, spray, monte a jusante)
-          const ju=j-W;if(fx>=1&&fx<W-1&&fy>=2&&(vx<0?-vx:vx)>(vy<0?-vy:vy)&&kind[mat[ju]]===GAS&&mv[ju]!==stamp&&!(tkN&&tkM[i]!==tkM[ju])){swap(i,ju);i=ju;fy-=1;pvx[i]*=.85;continue;}
-          pvx[i]*=.45;pvy[i]=pvy[i]>0&&(fy|0)!==y?-pvy[i]*.45:pvy[i]*.3;break;} // ricocheteia no chão
-        swap(i,j);i=j;
-      }
+      qMask|=1<<((vx>=0?1:0)|(vy>=0?2:0));
+      if(x<x0)x0=x;if(x>x1)x1=x;if(y<y0)y0=y;if(y>y1)y1=y;
     }}
+  if(!qMask){flyOn=false;return;}
+  stamp=stamp>=255?1:stamp+1;
+  const g=.04*gm,fr=rnd();let any=false;
+  for(let qd=0;qd<4;qd++){
+    if(!(qMask&(1<<qd))) continue;
+    const xr=qd&1,yr=qd&2;
+    for(let y=yr?y1:y0;yr?y>=y0:y<=y1;yr?y--:y++){const row=y*W;
+      for(let x=xr?x1:x0;xr?x>=x0:x<=x1;xr?x--:x++){let i=row+x;
+        let vx=pvx[i],vy=pvy[i]; if((vx===0&&vy===0)||mv[i]===stamp) continue;
+        if(((vx>=0?1:0)|(vy>=0?2:0))!==qd) continue;
+        const m=mat[i],k=kind[m];
+        if(k===GAS||k===FIX||bod[i]){pvx[i]=0;pvy[i]=0;continue;}
+        vx+=gfx[i];vy+=g+gfy[i];vx*=.97;vy*=.97; // + gravidade local (grav.js)
+        const s=Math.abs(vx)>Math.abs(vy)?Math.abs(vx):Math.abs(vy);
+        if(s<.08){pvx[i]=0;pvy[i]=0;continue;}
+        any=true;pvx[i]=vx;pvy[i]=vy;
+        let n=s|0; if(fr<s-n) n++;
+        const sx=vx/s,sy=vy/s;let fx=x+.5,fy=y+.5;
+        for(let q=0;q<n;q++){
+          fx+=sx;fy+=sy;const j=((fy|0)*W)+(fx|0);
+          if(j===i) continue;
+          if(fx<1||fx>=W-1||fy<1||fy>=H-1||kind[mat[j]]!==GAS||(tkN&&tkM[i]!==tkM[j])){ // borda da telecinese = parede
+            if(gLoc[i]&&gTa[i]>1e-4){ // gravidade local (grav.js): "chão" e "acima" relativos a g, não ao eixo y
+              const a=gTa[i],ux=gTx[i]/a,uy=gTy[i]/a,vp=vx*ux+vy*uy,vq=vx*uy-vy*ux,o=gO[i],jg=i+GDIR[o],ju=i-GDIR[o];
+              if(vp>=0&&kind[mat[jg]]!==GAS){pvx[i]=0;pvy[i]=0;break;} // pousou: escorrega/espalha em gravMove
+              if((vq<0?-vq:vq)>(vp<0?-vp:vp)&&ju>=W&&ju<N-W&&kind[mat[ju]]===GAS&&!(tkN&&tkM[i]!==tkM[ju])){swap(i,ju);i=ju;fx=i%W+.5;fy=(i/W|0)+.5;pvx[i]*=.85;pvy[i]*=.85;continue;}
+              pvx[i]*=.45;pvy[i]*=.45;break;}
+            // arraste de superfície: bloqueado na horizontal → sobe na diagonal se houver gás (ondas, spray, monte a jusante)
+            const ju=j-W;if(fx>=1&&fx<W-1&&fy>=2&&(vx<0?-vx:vx)>(vy<0?-vy:vy)&&kind[mat[ju]]===GAS&&!(tkN&&tkM[i]!==tkM[ju])){swap(i,ju);i=ju;fy-=1;pvx[i]*=.85;continue;}
+            pvx[i]*=.45;pvy[i]=pvy[i]>0&&(fy|0)!==y?-pvy[i]*.45:pvy[i]*.3;break;} // ricocheteia no chão
+          swap(i,j);i=j;
+        }
+      }}
+  }
   flyOn=any;
 }
 
