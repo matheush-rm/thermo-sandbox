@@ -209,8 +209,11 @@ function airCyclone(x,y,cw){
 const exW=new Float32Array(NM),exTd=new Float32Array(NM),exSh=new Float32Array(NM);
 for(let m=0;m<NM;m++){const e=D[m].ex;if(e){exW[m]=e[0];exTd[m]=e[1];exSh[m]=e[2];}}
 function mills(Z){if(Z<.1)Z=.1;const iz=1/Z;return (1772*iz*iz*iz-114*iz*iz+108*iz)*1e3;}
-const ZCUT=5.2; // 2·ΔP(Z) < ~60 kPa: abaixo do material mais fraco
-const exQ=new Int32Array(N),exO=new Int32Array(N),exSeen=new Uint16Array(N),detL=new Int32Array(8192),detWq=new Float32Array(8192);
+const ZCUT=5.2,EX_BMAX=4096; // 2·ΔP(Z) < ~60 kPa: abaixo do material mais fraco
+const exQ=new Int32Array(N),exO=new Int32Array(N),exSeen=new Uint16Array(N),exDist=new Uint16Array(N),
+  exPar=new Int32Array(N),exBH=new Int32Array(EX_BMAX),exNext=new Int32Array(N),exPrev=new Int32Array(N),
+  detL=new Int32Array(8192),detWq=new Float32Array(8192);
+const EX_DX=[-1,1,0,0,-1,1,-1,1],EX_DY=[0,0,-1,1,-1,-1,1,1],EX_DC=[10,10,10,10,14,14,14,14];
 let exStamp=0,detN=0,nBlasts=0;
 function detonate(i,w){if(detN<detL.length){detL[detN]=i;detWq[detN]=w;detN++;}}
 function explodeStep(){
@@ -229,31 +232,58 @@ function explodeStep(){
   nBlasts++;
   if(tkN&&tkM[exQ[0]]&&blastOn)tkW+=Wt; // explosão presa na telecinese: rendimento guardado, onda refeita ao soltar
   if(!blastOn||Wt<=0) return;
-  const cw=Math.cbrt(Wt),Rmax=ZCUT*cw/DX,Rmax2=Rmax*Rmax,Rf=3*Math.cbrt(ns)+2,Rf2=Rf*Rf;
-  qh=0;
-  while(qh<qt){
-    const i=exQ[qh++],o=exO[i],ox=o%W,oy=(o/W)|0;
-    for(let n=0;n<4;n++){
-      const j=n===0?i-1:n===1?i+1:n===2?i-W:i+W;
-      if(exSeen[j]===S||(tkN&&tkM[i]!==tkM[j])) continue; exSeen[j]=S; // frente de choque não cruza a borda da telecinese
-      const x=j%W,y=(j/W)|0; if(x<1||x>W-2||y<1||y>H-2) continue;
-      const dx=x-ox,dy=y-oy,d2=dx*dx+dy*dy; if(d2>Rmax2) continue;
-      const m=mat[j];
-      if(exW[m]>0){detonate(j,0);continue;} // detonação por simpatia no passo seguinte
-      if(kind[m]===FIX){
-        const s=strA[m]; if(!s) continue;
-        if(2*mills((Math.sqrt(d2)*DX+.05)/cw)<s) continue;
-        breakFixed(j,m);
+  const cw=Math.cbrt(Wt),Rmax=ZCUT*cw/DX,Rf=3*Math.cbrt(ns)+2;
+  const maxB=Math.min(EX_BMAX-1,Math.ceil(Rmax*10.9));
+  exBH.fill(-1,0,maxB+1);
+  let qCnt=ns;
+  for(let a=0;a<ns;a++){const i=exQ[a];exDist[i]=0;exPar[i]=-1;const h=exBH[0];exNext[i]=h;exPrev[i]=-1;if(h>=0)exPrev[h]=i;exBH[0]=i;}
+  for(let b=0;b<=maxB&&qCnt>0;b++){
+    while(exBH[b]>=0){
+      const i=exBH[b],nx=exNext[i];exBH[b]=nx;if(nx>=0)exPrev[nx]=-1;qCnt--;
+      const x=i%W,y=(i/W)|0,o=exO[i];
+      if(b>0){
+        const ox=o%W,oy=(o/W)|0,dx=x-ox,dy=y-oy,de=Math.hypot(dx,dy),dpath=b*.1;
+        const det=dpath>1.08*de?dpath-1.08*de:0,rel=de>1?det/de:0;
+        const duse=det>0?dpath:de,atten=det>0?Math.exp(-.55*det-6*rel):1;
+        const dp=mills((duse*DX+.05)/cw)*atten;
+        if(dp<30e3) continue; // abaixo do limiar de dano/propagação (ou na sombra profunda de parede)
+        const m=mat[i];
+        if(exW[m]>0){detonate(i,0);continue;} // detonação por simpatia no passo seguinte
+        if(kind[m]===FIX){
+          const s=strA[m]; if(!s||2*dp<s) continue;
+          breakFixed(i,m);
+        }
+        if(FISS[mat[i]]){const c=Math.min(1.6,2*dp/2e9);if(c>cmp[i])cmp[i]=c;} // implosão: choque comprime o núcleo (ρ↑ → massa crítica ∝ 1/ρ²)
+        {const mm=mat[i],k=kind[mm]; // impulso nos detritos: Δv ∝ ΔP/ρ (radial ou direção da frente difratada)
+          if(k!==GAS&&k!==FIX){let v=dp/(Math.max(rho0[mm],20)*FLYK);
+            if(v>.08){if(v>FLY_MAX)v=FLY_MAX;let ux,uy;
+              if(det>0){let p=i;for(let s=0;s<4&&exPar[p]>=0;s++)p=exPar[p];
+                const px=x-(p%W),py=y-((p/W)|0),pd=Math.hypot(px,py)||1;ux=px/pd;uy=py/pd;}
+              else{const d=de+.5;ux=dx/d;uy=dy/d;}
+              pvx[i]+=v*ux;pvy[i]+=v*uy-v*.25;flyOn=true;}}}
+        const deff=det>0?dpath+4*det:de;
+        if(deff<Rf){const f=1-deff/Rf,mm=mat[i],k=kind[mm];
+          if(k===GAS){setCell(i,FOGO,1300+1800*f);life[i]=8+(rnd()*30|0);}
+          else if(ignA[mm]>0) ignite(i);
+          else T[i]+=150*f;}
       }
-      exO[j]=o; exQ[qt++]=j;
-      if(FISS[mat[j]]){const c=Math.min(1.6,2*mills((Math.sqrt(d2)*DX+.05)/cw)/2e9);if(c>cmp[j])cmp[j]=c;} // implosão: choque comprime o núcleo (ρ↑ → massa crítica ∝ 1/ρ²)
-      {const mm=mat[j],k=kind[mm]; // impulso nos detritos: Δv ∝ ΔP/ρ, radial
-        if(k!==GAS&&k!==FIX){const d=Math.sqrt(d2)+.5;let v=mills((d*DX+.05)/cw)/(Math.max(rho0[mm],20)*FLYK);
-          if(v>.08){if(v>FLY_MAX)v=FLY_MAX;pvx[j]+=v*dx/d;pvy[j]+=v*dy/d-v*.25;flyOn=true;}}}
-      if(d2<Rf2){const f=1-Math.sqrt(d2)/Rf,mm=mat[j],k=kind[mm];
-        if(k===GAS){setCell(j,FOGO,1300+1800*f);life[j]=8+(rnd()*30|0);}
-        else if(ignA[mm]>0) ignite(j);
-        else T[j]+=150*f;}
+      for(let n=0;n<8;n++){
+        const sx=EX_DX[n],sy=EX_DY[n],jx=x+sx,jy=y+sy;
+        if(jx<1||jx>W-2||jy<1||jy>H-2) continue;
+        const j=i+sx+sy*W;
+        if(tkN&&tkM[i]!==tkM[j]) continue; // frente de choque não cruza a borda da telecinese
+        if(kind[mat[j]]===FIX&&!strA[mat[j]]) continue;
+        if(sx&&sy&&(kind[mat[i+sx]]===FIX||kind[mat[i+sy*W]]===FIX||(tkN&&(tkM[i+sx]!==tkM[i]||tkM[i+sy*W]!==tkM[i])))) continue;
+        const nc=b+EX_DC[n]; if(nc>maxB) continue;
+        if(exSeen[j]===S){
+          if(nc>=exDist[j]) continue;
+          const ob=exDist[j],pr=exPrev[j],ne=exNext[j];
+          if(pr>=0)exNext[pr]=ne;else exBH[ob]=ne;
+          if(ne>=0)exPrev[ne]=pr;
+        }else{exSeen[j]=S;qCnt++;}
+        exDist[j]=nc;exO[j]=o;exPar[j]=i;
+        const h=exBH[nc];exNext[j]=h;exPrev[j]=-1;if(h>=0)exPrev[h]=j;exBH[nc]=j;
+      }
     }
   }
 }

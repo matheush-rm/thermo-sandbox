@@ -197,24 +197,43 @@ function nuke(c){
   // sr = massas críticas (compressão conta ρ²); ⚠️ massa efetiva 0,25 kg/célula; 1 kg fissionado ≈ 17 kt
   const sr=cs/(crit/cells),eff=Math.min(.3,Math.max(.004,.008*sr*sr)),kt=Math.max(.05,cells*.25*17*eff);
   lastKt=kt;nNukes++;
-  const Wkg=kt*1e6,Rfb=Math.min(60,6+9*Math.cbrt(kt)),Rfb2=Rfb*Rfb; // ⚠️ bola de fogo limitada (real: ~66 m·kt^0,4)
+  const Wkg=kt*1e6,Rfb=Math.min(60,6+9*Math.cbrt(kt)); // ⚠️ bola de fogo limitada (real: ~66 m·kt^0,4)
   // bola de fogo: vaporiza tudo (menos as paredes da câmara); parte vira precipitação radioativa
-  // inundação 4-conexa a partir do centro: paredes contêm a bola de fogo
-  const fbSeen=new Uint8Array(N),fbQ=new Int32Array(N),aHit=new Uint8Array(AN),hc=tkM[c];let qh=0,qt=0; // hc: lado da borda da telecinese
-  fbQ[qt++]=c;fbSeen[c]=1;
-  while(qh<qt){const i=fbQ[qh++],x=i%W,y=(i/W)|0;
-    for(let n=0;n<4;n++){const j=n===0?i-1:n===1?i+1:n===2?i-W:i+W,jx=j%W,jy=(j/W)|0;
-      if(fbSeen[j]||jx<1||jx>W-2||jy<1||jy>H-2)continue;fbSeen[j]=1;
-      const ex=jx-cx,ey=jy-cy;if(ex*ex+ey*ey>Rfb2||isWall(mat[j])||(tkN&&tkM[j]!==hc))continue;fbQ[qt++]=j;}
-    const dx=x-cx,dy=y-cy,d2=dx*dx+dy*dy,m=mat[i];aHit[AF[i]]=1;
-    const f=1-Math.sqrt(d2)/Rfb,t=3000+6000*f;
-    if(FISS[m]||m===PFIS||(kind[m]!==GAS&&rnd()<.12+.3*f)){setCell(i,PFIS,t);rA[i]=PFIS_RA*(2+8*f);}
-    else{setCell(i,FOGO,t);life[i]=60+(rnd()*150|0);rA[i]=.3*f;}
-    rAny=true;
+  // Dijkstra 8-conexo (Dial) a partir do centro: mede distância de caminho e penaliza desvios em volta de paredes
+  // (sem envolver o lado de fora de uma câmara com furo)
+  const maxB=Math.ceil(Rfb*10.9)+1,fbDist=new Uint16Array(N),fbBH=new Int32Array(maxB+1),fbNext=new Int32Array(N),fbPrev=new Int32Array(N);
+  const aHit=new Float32Array(AN),hc=tkM[c];
+  fbDist.fill(65535);fbBH.fill(-1);
+  fbDist[c]=0;fbBH[0]=c;fbNext[c]=-1;fbPrev[c]=-1;let qCnt=1;
+  const NDX=[-1,1,0,0,-1,1,-1,1],NDY=[0,0,-1,1,-1,-1,1,1],NDC=[10,10,10,10,14,14,14,14];
+  for(let b=0;b<=maxB&&qCnt>0;b++){
+    while(fbBH[b]>=0){
+      const i=fbBH[b],nx=fbNext[i];fbBH[b]=nx;if(nx>=0)fbPrev[nx]=-1;qCnt--;
+      const x=i%W,y=(i/W)|0,dp=b*.1,de=Math.hypot(x-cx,y-cy);
+      const det=dp>1.08*de?dp-1.08*de:0,deff=det>0?dp+4*det:de;
+      if(deff>Rfb) continue;
+      const m=mat[i],f=1-deff/Rfb,t=3000+6000*f,ac=AF[i];
+      if(f>aHit[ac]) aHit[ac]=f;
+      if(FISS[m]||m===PFIS||(kind[m]!==GAS&&rnd()<.12+.3*f)){setCell(i,PFIS,t);rA[i]=PFIS_RA*(2+8*f);}
+      else{setCell(i,FOGO,t);life[i]=60+(rnd()*150|0);rA[i]=.3*f;}
+      rAny=true;
+      for(let n=0;n<8;n++){
+        const sx=NDX[n],sy=NDY[n],jx=x+sx,jy=y+sy;
+        if(jx<1||jx>W-2||jy<1||jy>H-2) continue;
+        const j=i+sx+sy*W;
+        if(isWall(mat[j])||(tkN&&tkM[j]!==hc)) continue;
+        if(sx&&sy&&(isWall(mat[i+sx])||isWall(mat[i+sy*W])||(tkN&&(tkM[i+sx]!==hc||tkM[i+sy*W]!==hc)))) continue;
+        const nc=b+NDC[n]; if(nc>maxB||nc>=fbDist[j]) continue;
+        const ob=fbDist[j];
+        if(ob<65535){const pr=fbPrev[j],ne=fbNext[j];if(pr>=0)fbNext[pr]=ne;else fbBH[ob]=ne;if(ne>=0)fbPrev[ne]=pr;}
+        else qCnt++;
+        fbDist[j]=nc;const h=fbBH[nc];fbNext[j]=h;fbPrev[j]=-1;if(h>=0)fbPrev[h]=j;fbBH[nc]=j;
+      }
+    }
   }
   // onda de choque (Mills via explosivos) e sobrepressão no campo de ar
   detonate(c,Wkg);
-  if(airOn)for(let a=0;a<AN;a++)if(aHit[a]){if(tkN&&hc)tkE+=AP_MAX*1.5;else aInj[a]+=AP_MAX*1.5;}
+  if(airOn)for(let a=0;a<AN;a++)if(aHit[a]>0){const e=AP_MAX*1.5*Math.min(1,aHit[a]*1.5);if(tkN&&hc)tkE+=e;else aInj[a]+=e;}
   if(tkN&&hc)tkKt+=kt; // preso na telecinese: pulso também guardado, refeito ao soltar
   nukePulse(c,kt,hc);
   rAny=true;radLive=true;
