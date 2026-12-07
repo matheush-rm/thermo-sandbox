@@ -7,7 +7,7 @@ const AR=0,PAREDE=1,AGUA=2,SALMOURA=3,OLEO=4,MERCURIO=5,MEL=6,ALCOOL=7,LAVA=8,N2
   GELO=22,HGS=23,AREIA=24,SAL=25,CACOS=26,ENTULHO=27,SUCATA=28,CINZA=29,VAPOR=30,VALC=31,N2G=32,VHG=33,
   FUMACA=34,FOGO=35,HELIO=36,COBRE=37,COBREF=38,NICROMO=39,IMA=40,LIMALHA=41,FERROFL=42,FONTEP=43,FONTEN=44,
   TERRA=45,NUVEM=46,GRANIZO=47,VIDA=48,C4=49,NITRO=50,HNO3=51,
-  U235=52,PU239=53,UNAT=54,CORIO=55,PFIS=56,RADIO=57,RADONIO=58,COBALTO=59,CESIO=60,CHUMBO=61,CHUMBOF=62,GRAFITE=63,BORO=64,AMBE=65,VIDAM=66,NEON=67,BEDROCK=68,ESPO=69,ESPX=70,NM=71;
+  U235=52,PU239=53,UNAT=54,CORIO=55,PFIS=56,RADIO=57,RADONIO=58,COBALTO=59,CESIO=60,CHUMBO=61,CHUMBOF=62,GRAFITE=63,BORO=64,AMBE=65,VIDAM=66,NEON=67,BEDROCK=68,ESPO=69,ESPX=70,VMIN=71,NM=72;
 const ERASE=100,HEAT=101,COOL=102,CHGP=103,CHGN=104,FLIP=105,SPARK=106,WIND=107,CYCL=108;
 const isWall=m=>m===PAREDE||m===BEDROCK; // indestrutíveis: nada atravessa; bedrock só sai com a borracha
 const GRAVT=120; // ferramenta Gravidade (grav.js)
@@ -52,6 +52,7 @@ D[VAPOR]    ={n:"Vapor d'água",kind:GAS,M:.018,gam:1.33,cpg:2010,k:.025,col:[20
 D[VALC]     ={n:'Vapor de álcool',kind:GAS,M:.046,gam:1.13,cpg:1420,k:.015,col:[175,185,225],a:.4,lo:[2,351.4,38560,ALCOOL,600,514],ign:636,fl:12,fsp:.7,T0:360};
 D[N2G]      ={n:'N₂ gasoso',kind:GAS,M:.028,gam:1.4,cpg:1040,k:.026,col:[150,175,215],a:.28,lo:[2,77.36,5570,N2L,191,126]};
 D[VHG]      ={n:'Vapor de mercúrio',kind:GAS,M:.2006,gam:1.67,cpg:104,k:.008,col:[150,175,150],a:.4,lo:[2,629.9,59110,MERCURIO,2800,1750],T0:650};
+D[VMIN]     ={n:'Vapor mineral/metálico',kind:GAS,M:.056,gam:1.67,cpg:450,k:.02,col:[236,170,110],a:.55,T0:3200}; // origem em life[i]; condensa em pó ao esfriar (massa conservada)
 D[FUMACA]   ={n:'Fumaça',kind:GAS,M:.029,gam:1.4,cpg:1005,k:.026,col:[80,80,84],a:.6};
 D[FOGO]     ={n:'Fogo',kind:GAS,M:.029,gam:1.4,cpg:1005,k:.06,col:[255,130,30],a:1,T0:1300};
 D[HELIO]    ={n:'Hélio',kind:GAS,M:.004,gam:1.67,cpg:5193,k:.15,col:[235,170,215],a:.3};
@@ -79,7 +80,7 @@ D[GRANIZO]  ={n:'Granizo (graupel)',kind:POW,rho:700,k:2,C:1.4,col:[226,236,246]
 D[U235]     ={n:'Urânio-235 (enriquecido)',kind:MOV,rho:19050,k:27,C:2.2,col:[96,116,86],var:10,hi:[1,1405,0,CORIO,330]};
 D[PU239]    ={n:'Plutônio-239',kind:MOV,rho:19800,k:6.7,C:2.6,col:[150,138,128],var:10,hi:[1,913,0,CORIO,90]};
 D[UNAT]     ={n:'Urânio natural',kind:MOV,rho:19050,k:27,C:2.2,col:[72,78,72],var:10,hi:[1,1405,0,CORIO,330]};
-D[CORIO]    ={n:'Cório (combustível fundido)',kind:LIQ,rho:8000,k:3,C:4,beta:1e-4,kap:1e-10,mob:.12,disp:2,col:[255,118,40],var:36,lo:[1,1300,0,PFIS,200],hi:[1,3500,0,FUMACA,300],T0:2000};
+D[CORIO]    ={n:'Cório (combustível fundido)',kind:LIQ,rho:8000,k:3,C:4,beta:1e-4,kap:1e-10,mob:.12,disp:2,col:[255,118,40],var:36,lo:[1,1300,0,PFIS,200],hi:[1,3500,0,VMIN,300],T0:2000};
 D[PFIS]     ={n:'Produtos de fissão (fallout)',kind:POW,rho:1200,k:.3,C:1.2,col:[118,128,96],var:30};
 D[RADIO]    ={n:'Rádio-226',kind:POW,rho:5000,k:18.6,C:.6,col:[196,226,206],var:12};
 D[RADONIO]  ={n:'Radônio-222',kind:GAS,M:.222,gam:1.67,cpg:94,k:.0036,col:[140,220,170],a:.35};
@@ -105,7 +106,7 @@ const EL={
  [C4]:[1e-12,3,15],[NITRO]:[1e-9,19,10],[HNO3]:[50,50,0],
  [U235]:[3.6e6,1,0],[PU239]:[6.7e5,1,0],[UNAT]:[3.6e6,1,0],[CORIO]:[1e5,1,0],[PFIS]:[1e-6,5,3],[RADIO]:[1e-6,6,5],[RADONIO]:[1e-14,1,2.5],
  [COBALTO]:[1.6e7,1,0],[CESIO]:[1e-8,6,10],[CHUMBO]:[4.8e6,1,0],[CHUMBOF]:[1e6,1,0],[GRAFITE]:[1e5,1,0],[BORO]:[1e2,8,0],[AMBE]:[1e-6,5,5],[VIDAM]:[.5,50,0],
- [ESPO]:[0,3.5,0],[ESPX]:[0,3.5,0] // esmalte isola; condução só pelos terminais (em.js, bobinas)
+ [VMIN]:[1e-6,1,1],[ESPO]:[0,3.5,0],[ESPX]:[0,3.5,0] // esmalte isola; condução só pelos terminais (em.js, bobinas)
 };
 // coef. térmico da resistividade (1/K)
 const ALPHA={[COBRE]:.0039,[LATA]:.0039,[ACO]:.005,[NICROMO]:.0004,[MERCURIO]:.0009,[IMA]:.001,[ALUF]:.001,[COBREF]:.001,[ACOF]:.001};
@@ -133,9 +134,19 @@ for(let m=0;m<NM;m++){const d=D[m],e=EL[m],g=MG[m];
   ignA[m]=d.ign||0; flA[m]=d.fl||0; fspA[m]=d.fsp||0; T0A[m]=d.T0||293.15; shockA[m]=d.shock||0;
   if(d.hi){hiTy[m]=d.hi[0];hiT[m]=d.hi[1];hiLm[m]=d.hi[2];hiTo[m]=d.hi[3];hiL[m]=d.hi[4];hiCap[m]=d.hi[5]||9999;}
   if(d.lo){loTy[m]=d.lo[0];loT[m]=d.lo[1];loLm[m]=d.lo[2];loTo[m]=d.lo[3];loL[m]=d.lo[4];loCap[m]=d.lo[5]||9999;}
-  actA[m]=(d.hi||d.lo||d.str||d.ign||d.shock||d.ex||m===FOGO||m===FUMACA||m===RESIST||m===SAL||m===MADEIRA)?1:0;
+  actA[m]=(d.hi||d.lo||d.str||d.ign||d.shock||d.ex||m===FOGO||m===FUMACA||m===VMIN||m===RESIST||m===SAL||m===MADEIRA)?1:0;
   fillA[m]=d.kind===POW?.55:d.kind===LIQ?.85:d.kind===GAS?.6:1;
 }
+
+// vaporização (>VAPT, em.js): orgânicos → fumaça; o resto → VMIN, que ao esfriar condensa de volta em pó (não some)
+const ORG=new Uint8Array(NM);for(const m of [OLEO,MEL,ALCOOL,MADEIRA,MADEIRAE,ISOPOR,ISOPORC,CINZA,VIDA,VIDAM,C4,NITRO,HNO3,GRAFITE])ORG[m]=1;
+const CONDA=new Uint8Array(NM),CONDT=new Float32Array(NM);
+for(let m=0;m<NM;m++){const k=kind[m];if(k===GAS||ORG[m])continue;
+  CONDA[m]=[ACO,ACOF,LIMALHA,NICROMO,IMA,FERROFL,COBALTO].includes(m)?LIMALHA
+    :[U235,PU239,UNAT,CORIO,PFIS,RADIO,CESIO].includes(m)?PFIS
+    :[VIDRO,CACOS,AREIA,SAL,GELO,GRANIZO].includes(m)?CACOS
+    :sigA[m]>1e4?SUCATA:ENTULHO;}
+for(const c of [LIMALHA,PFIS,CACOS,SUCATA,ENTULHO])CONDT[c]=hiT[c]>0?hiT[c]-50:1500; // condensa já sólido (abaixo da fusão do pó)
 
 // ================= estado (estrutura de arrays) =================
 const mat=new Uint8Array(N),shade=new Uint8Array(N),life=new Uint8Array(N),mv=new Uint8Array(N),vis=new Uint8Array(N);
@@ -197,6 +208,7 @@ function convert(i,to){
     const eq=p*molar[to]/(RG*T[i]);
     gd[i]=(kind[from]===LIQ&&vis[i]!==1)?Math.max(eq,rho0[from]*STEAM_MASS):eq;
     if(to===FUMACA) life[i]=120+(rnd()*100|0);
+    else if(to===VMIN) life[i]=from; // lembra a origem para condensar
   }
 }
 // a borda da telecinese é parede: nada troca de lado (tk.js move o campo com swapRaw)
@@ -507,6 +519,7 @@ function stateStep(){
         continue;
       }
       if(m===IMA&&T[i]>tcA[m]&&(mxA[i]||myA[i])){mxA[i]=0;myA[i]=0;} // acima de Curie: desmagnetiza (irreversível)
+      if(m===VMIN){ const c=CONDA[life[i]]||ENTULHO; if(T[i]<CONDT[c]){convert(i,c);gd[i]=0;} continue; }
       if(m===FUMACA){ if(rnd()<.5){ if(life[i]>0) life[i]--; else {mat[i]=AR;gd[i]=P[i]*molar[AR]/(RG*T[i]);} } continue; }
       const k=kind[m],p=P[i]+ap[AF[i]]; // + sobrepressão dinâmica (ar)
       if(m===SAL){

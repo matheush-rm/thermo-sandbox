@@ -371,7 +371,7 @@ function elecStep(){
     const q=chg[i];if(q>QMAX)chg[i]=QMAX;else if(q<-QMAX)chg[i]=-QMAX; // limite de corona: ε0·E_rup·área; ionização no campo da telecinese não recombina
     if(ion[i]>0&&!grow&&!tkM[i]){const v=ion[i]*f;ion[i]=v<1e-3?0:v;}
     const t=T[i],mi=mat[i];if(t>1500&&kind[mi]===GAS&&!tkM[i])T[i]=t-(t-1500)*.3; // resfriamento radiativo/expansão do canal
-    else if(t>VAPT&&kind[mi]!==GAS&&!fixV[i]&&!isWall(mi)){convert(i,mi===AGUA||mi===SALMOURA?VAPOR:FUMACA);mxA[i]=0;myA[i]=0;} // vaporização explosiva (⚠️ vapor do material ≈ fumaça)
+    else if(t>VAPT&&kind[mi]!==GAS&&!fixV[i]&&!isWall(mi)){convert(i,mi===AGUA||mi===SALMOURA||mi===GELO?VAPOR:mi===MERCURIO||mi===HGS?VHG:ORG[mi]?FUMACA:VMIN);mxA[i]=0;myA[i]=0;} // vaporização: orgânico → fumaça; resto → vapor que recondensa
     if(dom[i]){const a=Vf[i]<0?-Vf[i]:Vf[i];if(a>vm)vm=a;const c=(IxC[i]<0?-IxC[i]:IxC[i])+(IyC[i]<0?-IyC[i]:IyC[i]);if(c>im)im=c;}
   }
   if(!(vm<1e10)){Vf.fill(0);chg.fill(0);vm=0;im=0;console.warn('solver elétrico reiniciado');} // proteção numérica
