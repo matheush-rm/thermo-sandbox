@@ -7,7 +7,7 @@ const AR=0,PAREDE=1,AGUA=2,SALMOURA=3,OLEO=4,MERCURIO=5,MEL=6,ALCOOL=7,LAVA=8,N2
   GELO=22,HGS=23,AREIA=24,SAL=25,CACOS=26,ENTULHO=27,SUCATA=28,CINZA=29,VAPOR=30,VALC=31,N2G=32,VHG=33,
   FUMACA=34,FOGO=35,HELIO=36,COBRE=37,COBREF=38,NICROMO=39,IMA=40,LIMALHA=41,FERROFL=42,FONTEP=43,FONTEN=44,
   TERRA=45,NUVEM=46,GRANIZO=47,VIDA=48,C4=49,NITRO=50,HNO3=51,
-  U235=52,PU239=53,UNAT=54,CORIO=55,PFIS=56,RADIO=57,RADONIO=58,COBALTO=59,CESIO=60,CHUMBO=61,CHUMBOF=62,GRAFITE=63,BORO=64,AMBE=65,VIDAM=66,NEON=67,BEDROCK=68,ESPO=69,ESPX=70,VMIN=71,NM=72;
+  U235=52,PU239=53,UNAT=54,CORIO=55,PFIS=56,RADIO=57,RADONIO=58,COBALTO=59,CESIO=60,CHUMBO=61,CHUMBOF=62,GRAFITE=63,BORO=64,AMBE=65,VIDAM=66,NEON=67,BEDROCK=68,ESPO=69,ESPX=70,VMIN=71,ESCORIA=72,NM=73;
 const ERASE=100,HEAT=101,COOL=102,CHGP=103,CHGN=104,FLIP=105,SPARK=106,WIND=107,CYCL=108;
 const isWall=m=>m===PAREDE||m===BEDROCK; // indestrutíveis: nada atravessa; bedrock só sai com a borracha
 const GRAVT=120; // ferramenta Gravidade (grav.js)
@@ -31,7 +31,7 @@ D[N2L]      ={n:'N₂ líquido',kind:LIQ,rho:808,k:.14,C:1.65,beta:4.6e-3,kap:2e
 D[ALUF]     ={n:'Alumínio fundido',kind:LIQ,rho:2375,k:90,C:2.6,beta:1.2e-4,kap:2e-11,mob:.8,disp:2,col:[232,196,180],var:10,lo:[1,933,0,SUCATA,336],T0:1000};
 D[ACOF]     ={n:'Aço fundido',kind:LIQ,rho:6900,k:30,C:5.5,beta:1e-4,kap:1e-11,mob:.7,disp:2,col:[255,190,110],var:10,lo:[1,1783,0,ACO,300],T0:1900};
 D[ACO]      ={n:'Aço',kind:FIX,rho:7850,k:50,C:3.6,str:250e6,crush:SUCATA,col:[118,128,142],var:6,hi:[1,1783,0,ACOF,300]};
-D[CONCRETO] ={n:'Concreto',kind:FIX,rho:2400,k:1.7,C:2.0,str:30e6,crush:ENTULHO,col:[148,146,140],var:22};
+D[CONCRETO] ={n:'Concreto',kind:FIX,rho:2400,k:1.7,C:2.0,str:30e6,crush:ENTULHO,col:[148,146,140],var:22,hi:[1,1550,0,LAVA,130]};
 D[VIDRO]    ={n:'Vidro',kind:FIX,rho:2500,k:1.0,C:2.1,str:2e6,crush:CACOS,col:[140,200,218],var:6,shock:120};
 D[LATA]     ={n:'Lata (alumínio)',kind:FIX,rho:2700,k:237,C:2.42,str:110e3,crush:SUCATA,col:[196,202,214],var:8,hi:[1,933,0,ALUF,336]};
 D[BASALTO]  ={n:'Basalto',kind:FIX,rho:2900,k:2,C:2.4,str:150e6,crush:ENTULHO,col:[64,58,58],var:16,hi:[1,1473,0,LAVA,130]};
@@ -45,7 +45,8 @@ D[HGS]      ={n:'Mercúrio sólido',kind:MOV,rho:14190,k:30,C:1.9,col:[140,146,1
 D[AREIA]    ={n:'Areia',kind:POW,rho:1600,k:.3,C:1.3,col:[218,186,118],var:26,hi:[1,1973,0,VIDRO,200]};
 D[SAL]      ={n:'Sal',kind:POW,rho:2160,k:6,C:1.9,col:[236,236,242],var:12};
 D[CACOS]    ={n:'Cacos de vidro',kind:POW,rho:2500,k:1,C:2.1,col:[150,205,220],var:40};
-D[ENTULHO]  ={n:'Entulho',kind:POW,rho:2000,k:1,C:1.8,col:[118,114,108],var:28,hi:[1,1473,0,LAVA,130]}; // rocha/concreto moído funde como o basalto (assumido ~1200 °C)
+D[ENTULHO]  ={n:'Entulho',kind:POW,rho:2000,k:1,C:1.8,col:[118,114,108],var:28}; // origem em life[i]: funde e solidifica conforme ela (RUB_*)
+D[ESCORIA]  ={n:'Escória',kind:FIX,rho:2700,k:1.5,C:2.2,str:80e6,crush:ENTULHO,col:[86,78,74],var:20,hi:[1,1500,0,LAVA,130]}; // concreto fundido e solidificado (vidro silicático)
 D[SUCATA]   ={n:'Sucata metálica',kind:POW,rho:2700,k:237,C:2.42,col:[160,166,178],var:30,hi:[1,933,0,ALUF,336]};
 D[CINZA]    ={n:'Cinza',kind:POW,rho:600,k:.1,C:.5,col:[86,86,86],var:18};
 D[VAPOR]    ={n:"Vapor d'água",kind:GAS,M:.018,gam:1.33,cpg:2010,k:.025,col:[205,215,228],a:.5,lo:[2,373.15,40660,AGUA,1124,647],T0:390};
@@ -89,7 +90,7 @@ D[CESIO]    ={n:'Cloreto de césio-137',kind:POW,rho:3990,k:1,C:1.9,col:[224,232
 D[CHUMBO]   ={n:'Chumbo',kind:FIX,rho:11340,k:35,C:1.45,str:12e6,crush:SUCATA,col:[92,96,110],var:6,hi:[1,600.6,0,CHUMBOF,180]};
 D[CHUMBOF]  ={n:'Chumbo fundido',kind:LIQ,rho:10660,k:16,C:1.5,beta:1.2e-4,kap:2e-11,mob:.9,disp:3,col:[176,178,190],var:8,lo:[1,600.6,0,CHUMBO,180],T0:700};
 D[GRAFITE]  ={n:'Grafite (moderador)',kind:FIX,rho:1700,k:120,C:1.2,str:20e6,crush:CINZA,col:[50,50,56],var:8,ign:1020,fl:200,fsp:.02};
-D[BORO]     ={n:'Carbeto de boro (absorvedor)',kind:FIX,rho:2520,k:30,C:2.4,str:300e6,crush:ENTULHO,col:[36,42,36],var:6};
+D[BORO]     ={n:'Carbeto de boro (absorvedor)',kind:FIX,rho:2520,k:30,C:2.4,str:300e6,crush:ENTULHO,col:[36,42,36],var:6,hi:[1,2763,0,LAVA,150]};
 D[AMBE]     ={n:'Fonte de nêutrons (Am-Be)',kind:FIX,rho:3000,k:5,C:2,col:[196,118,220],var:6};
 D[VIDAM]    ={n:'Vida mutante (B36/S23)',kind:FIX,rho:1050,k:.5,C:3.6,str:400e3,crush:CINZA,col:[206,96,226],var:24,ign:450,fl:20,fsp:.5};
 
@@ -106,7 +107,7 @@ const EL={
  [C4]:[1e-12,3,15],[NITRO]:[1e-9,19,10],[HNO3]:[50,50,0],
  [U235]:[3.6e6,1,0],[PU239]:[6.7e5,1,0],[UNAT]:[3.6e6,1,0],[CORIO]:[1e5,1,0],[PFIS]:[1e-6,5,3],[RADIO]:[1e-6,6,5],[RADONIO]:[1e-14,1,2.5],
  [COBALTO]:[1.6e7,1,0],[CESIO]:[1e-8,6,10],[CHUMBO]:[4.8e6,1,0],[CHUMBOF]:[1e6,1,0],[GRAFITE]:[1e5,1,0],[BORO]:[1e2,8,0],[AMBE]:[1e-6,5,5],[VIDAM]:[.5,50,0],
- [VMIN]:[1e-6,1,1],[ESPO]:[0,3.5,0],[ESPX]:[0,3.5,0] // esmalte isola; condução só pelos terminais (em.js, bobinas)
+ [VMIN]:[1e-6,1,1],[ESCORIA]:[1e-7,6,10],[ESPO]:[0,3.5,0],[ESPX]:[0,3.5,0] // esmalte isola; condução só pelos terminais (em.js, bobinas)
 };
 // coef. térmico da resistividade (1/K)
 const ALPHA={[COBRE]:.0039,[LATA]:.0039,[ACO]:.005,[NICROMO]:.0004,[MERCURIO]:.0009,[IMA]:.001,[ALUF]:.001,[COBREF]:.001,[ACOF]:.001};
@@ -134,7 +135,7 @@ for(let m=0;m<NM;m++){const d=D[m],e=EL[m],g=MG[m];
   ignA[m]=d.ign||0; flA[m]=d.fl||0; fspA[m]=d.fsp||0; T0A[m]=d.T0||293.15; shockA[m]=d.shock||0;
   if(d.hi){hiTy[m]=d.hi[0];hiT[m]=d.hi[1];hiLm[m]=d.hi[2];hiTo[m]=d.hi[3];hiL[m]=d.hi[4];hiCap[m]=d.hi[5]||9999;}
   if(d.lo){loTy[m]=d.lo[0];loT[m]=d.lo[1];loLm[m]=d.lo[2];loTo[m]=d.lo[3];loL[m]=d.lo[4];loCap[m]=d.lo[5]||9999;}
-  actA[m]=(d.hi||d.lo||d.str||d.ign||d.shock||d.ex||m===FOGO||m===FUMACA||m===VMIN||m===RESIST||m===SAL||m===MADEIRA)?1:0;
+  actA[m]=(d.hi||d.lo||d.str||d.ign||d.shock||d.ex||m===FOGO||m===FUMACA||m===VMIN||m===ENTULHO||m===RESIST||m===SAL||m===MADEIRA)?1:0;
   fillA[m]=d.kind===POW?.55:d.kind===LIQ?.85:d.kind===GAS?.6:1;
 }
 
@@ -147,6 +148,13 @@ for(let m=0;m<NM;m++){const k=kind[m];if(k===GAS||ORG[m])continue;
     :[VIDRO,CACOS,AREIA,SAL,GELO,GRANIZO].includes(m)?CACOS
     :sigA[m]>1e4?SUCATA:ENTULHO;}
 for(const c of [LIMALHA,PFIS,CACOS,SUCATA,ENTULHO])CONDT[c]=hiT[c]>0?hiT[c]-50:1500; // condensa já sólido (abaixo da fusão do pó)
+// entulho e lava lembram a origem (life[i]): fusão e solidificação seguem o material que foi moído/fundido
+// RUB_T: fusão do entulho (K); RUB_S: sólido que a lava dessa origem forma ao esfriar. Sem origem (pintado) = basalto.
+const RUB_T=new Float32Array(NM).fill(1473),RUB_S=new Uint8Array(NM).fill(BASALTO);
+RUB_T[CONCRETO]=1550;RUB_S[CONCRETO]=ESCORIA; // concreto fundido vira escória vítrea, não concreto (assumido ~1280 °C)
+RUB_T[ESCORIA]=1500;RUB_S[ESCORIA]=ESCORIA;
+RUB_T[BORO]=2763;RUB_S[BORO]=BORO;            // B₄C funde a ~2490 °C e volta a B₄C
+const rubO=m=>m===LAVA||m===BASALTO?0:m;      // basalto/lava = origem padrão
 
 // ================= estado (estrutura de arrays) =================
 const mat=new Uint8Array(N),shade=new Uint8Array(N),life=new Uint8Array(N),mv=new Uint8Array(N),vis=new Uint8Array(N);
@@ -198,9 +206,11 @@ function setCell(i,m,t){
   radClearCell(i);
 }
 function convert(i,to){
-  const from=mat[i];
+  const from=mat[i],o=life[i];
+  if(from===LAVA&&to===BASALTO) to=RUB_S[o]; // lava solidifica no material de origem
   if(from===SALMOURA&&to===VAPOR&&rnd()<.25) to=SAL;
   mat[i]=to;lat[i]=0;life[i]=0;
+  if(to===LAVA&&(from===CONCRETO||from===ESCORIA||from===BORO)) life[i]=from; // escória/B₄C fundidos voltam ao mesmo sólido
   if(to===PFIS&&rA[i]<PFIS_RA){rA[i]=PFIS_RA;rAny=true;} // cório solidificado: detrito radioativo
   const p=P[i]>0?P[i]:PATM; pp[i]=p; tOld[i]=T[i];
   if(kind[to]===GAS){
@@ -208,7 +218,7 @@ function convert(i,to){
     const eq=p*molar[to]/(RG*T[i]);
     gd[i]=(kind[from]===LIQ&&vis[i]!==1)?Math.max(eq,rho0[from]*STEAM_MASS):eq;
     if(to===FUMACA) life[i]=120+(rnd()*100|0);
-    else if(to===VMIN) life[i]=from; // lembra a origem para condensar
+    else if(to===VMIN) life[i]=from===LAVA||from===ENTULHO?o:from; // lembra a origem para condensar
   }
 }
 // a borda da telecinese é parede: nada troca de lado (tk.js move o campo com swapRaw)
@@ -447,7 +457,7 @@ function burn(i,m){ // combustível em brasa: emite chama no ar adjacente, aquec
   } else life[i]=l;
 }
 function breakFixed(i,m){
-  const to=crushA[m]; mat[i]=to; lat[i]=0; st[i]=0; T[i]+=3;
+  const to=crushA[m]; mat[i]=to; lat[i]=0; st[i]=0; T[i]+=3; if(to===ENTULHO) life[i]=rubO(m); // entulho lembra a origem
   const p=P[i]>0?P[i]:PATM; P[i]=p; pp[i]=p; tOld[i]=T[i];
 }
 function fire(i){
@@ -519,7 +529,8 @@ function stateStep(){
         continue;
       }
       if(m===IMA&&T[i]>tcA[m]&&(mxA[i]||myA[i])){mxA[i]=0;myA[i]=0;} // acima de Curie: desmagnetiza (irreversível)
-      if(m===VMIN){ const c=CONDA[life[i]]||ENTULHO; if(T[i]<CONDT[c]){convert(i,c);gd[i]=0;} continue; }
+      if(m===VMIN){ const o=life[i],c=CONDA[o]||ENTULHO; if(T[i]<CONDT[c]){convert(i,c);gd[i]=0;if(c===ENTULHO)life[i]=rubO(o);} continue; }
+      if(m===ENTULHO){ const o=life[i]; if(T[i]>RUB_T[o]){convert(i,LAVA);life[i]=o;} continue; }
       if(m===FUMACA){ if(rnd()<.5){ if(life[i]>0) life[i]--; else {mat[i]=AR;gd[i]=P[i]*molar[AR]/(RG*T[i]);} } continue; }
       const k=kind[m],p=P[i]+ap[AF[i]]; // + sobrepressão dinâmica (ar)
       if(m===SAL){
@@ -1038,11 +1049,12 @@ const DESC={
  [LAVA]:'ρ 2600 · ~1180 °C · solidifica em basalto <727 °C',
  [N2L]:'ρ 808 · −196 °C · ferve ao contato',
  [ACO]:'σ 250 MPa · funde 1510 °C · ótimo condutor',
- [CONCRETO]:'σ 30 MPa · vira entulho',
+ [CONCRETO]:'σ 30 MPa · vira entulho · funde ~1280 °C (esfria como escória)',
  [VIDRO]:'σ 2 MPa · quebra por pressão ou choque térmico',
  [LATA]:'σ 110 kPa · parede fina, amassa · funde 660 °C',
  [BEDROCK]:'indestrutível · nada atravessa (matéria, ar, calor, radiação, explosões) · só a borracha remove',
  [BASALTO]:'σ 150 MPa · funde ~1200 °C',
+ [ESCORIA]:'concreto fundido e solidificado · funde ~1230 °C',
  [RESIST]:'elemento aquecedor na temperatura ajustada',
  [MADEIRA]:'ρ 600 · flutua · encharca sob >150 kPa · queima 300 °C',
  [ISOPOR]:'ρ 20 · colapsa >100 kPa manométrica · derrete 240 °C',
