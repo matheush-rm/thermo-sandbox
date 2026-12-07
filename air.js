@@ -263,9 +263,10 @@ function explodeStep(){
               pvx[i]+=v*ux;pvy[i]+=v*uy-v*.25;flyOn=true;}}}
         const deff=det>0?dpath+4*det:de;
         if(deff<Rf){const f=1-deff/Rf,mm=mat[i],k=kind[mm];
-          if(k===GAS){setCell(i,FOGO,1300+1800*f);life[i]=8+(rnd()*30|0);}
+          const Tf=1300+1800*f; // temperatura da bola de fogo aqui: aquece até ela, nunca além
+          if(mm===AR||mm===FUMACA||mm===FOGO){setCell(i,FOGO,Tf);life[i]=8+(rnd()*30|0);} // só o ar vira chama; outros gases (vapores) mantêm a massa
           else if(ignA[mm]>0) ignite(i);
-          else T[i]+=150*f;}
+          else if(T[i]<Tf){const t=T[i]+(k===GAS?Tf:150*f);T[i]=t>Tf?Tf:t;}}
       }
       for(let n=0;n<8;n++){
         const sx=EX_DX[n],sy=EX_DY[n],jx=x+sx,jy=y+sy;

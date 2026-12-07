@@ -459,7 +459,7 @@ function fire(i){
     if(tkN&&tkM[i]!==tkM[j]) continue;
     if(ignA[mj]>0){ if(life[j]===0&&rnd()<fspA[mj]*(T[j]>ignA[mj]*.8?2:1)) ignite(j); }
     else if(mj===AGUA||mj===SALMOURA) l=l>8?l-8:0;
-    else if(kind[mj]!==GAS&&!isWall(mj)){ const dT=FIRE_Q/CvA[mj]; T[j]+=dT>15?15:dT; }
+    else if(kind[mj]!==GAS&&!isWall(mj)&&T[j]<T[i]){ const dT=FIRE_Q/CvA[mj],t=T[j]+(dT>15?15:dT); T[j]=t>T[i]?T[i]:t; } // chama não aquece além da própria temperatura
   }
   if(rnd()<.7&&l>0) l--;
   if(l<=0){
