@@ -95,13 +95,13 @@ D[CHUMBOF]  ={n:'Chumbo fundido',kind:LIQ,rho:10660,k:16,C:1.5,beta:1.2e-4,kap:2
 D[GRAFITE]  ={n:'Grafite (moderador)',kind:FIX,rho:1700,k:120,C:1.2,str:20e6,crush:CINZA,col:[50,50,56],var:8,ign:1020,fl:200,fsp:.02};
 D[BORO]     ={n:'Carbeto de boro (absorvedor)',kind:FIX,rho:2520,k:30,C:2.4,str:300e6,crush:ENTULHO,col:[36,42,36],var:6,hi:[1,2763,0,LAVA,150]};
 D[AMBE]     ={n:'Fonte de nêutrons (Am-Be)',kind:FIX,rho:3000,k:5,C:2,col:[196,118,220],var:6};
-D[VIRUS]    ={n:'Vírus',kind:POW,rho:1200,k:.5,C:2,col:[150,236,60],var:60};
-D[VIRUSF]   ={n:'Vírus (legado)',kind:FIX,rho:1200,k:.5,C:2,col:[150,236,60],var:60}; // alvo em life[i], tempo em lat[i] (virusStep)
-// fx.js: gelo-nove, cristal, nitinol, portais, meteoro
-D[GELO9]    ={n:'Gelo-nove',kind:MOV,rho:917,k:2.2,C:1.93,col:[214,240,255],var:30,hi:[1,318.9,0,AGUA,80],T0:280}; // congela toda água que toca; funde a 45,8 °C
-D[CRISTAL]  ={n:'Cristal de sal',kind:FIX,rho:2160,k:6,C:1.9,str:3e6,crush:SAL,col:[232,186,246],var:50,shock:80}; // cresce em dendritos dentro da salmoura
-D[MEMO]     ={n:'Nitinol (memória)',kind:FIX,rho:6450,k:18,C:2.9,str:8e6,crush:MEMOP,col:[170,176,196],var:14,hi:[1,1583,0,ACOF,300]};
-D[MEMOP]    ={n:'Nitinol amassado',kind:POW,rho:6450,k:18,C:2.9,col:[142,146,168],var:30,hi:[1,1583,0,ACOF,300]}; // posição original em homeA[i]; >70 °C volta
+D[VIRUS]    ={n:'Vírus',kind:POW,rho:1200,k:.5,C:2,col:[170,40,200],var:40};
+D[VIRUSF]   ={n:'Vírus (infectado)',kind:FIX,rho:1200,k:.5,C:2,col:[150,30,170],var:50}; // alvo em life[i], tempo em lat[i] (virusStep)
+// fx.js: cristal, portais, meteoro (GELO9/MEMO/MEMOP: removidos, ids mantidos p/ saves antigos)
+D[GELO9]    ={n:'Gelo-nove (legado)',kind:MOV,rho:917,k:2.2,C:1.93,col:[214,240,255],var:30,hi:[1,318.9,0,AGUA,80],T0:280}; // congela toda água que toca; funde a 45,8 °C
+D[CRISTAL]  ={n:'Cristal',kind:FIX,rho:2160,k:6,C:1.9,str:3e6,crush:SAL,col:[232,186,246],var:50,shock:80}; // cresce em dendritos em qualquer gás/líquido
+D[MEMO]     ={n:'Nitinol (legado)',kind:FIX,rho:6450,k:18,C:2.9,str:8e6,crush:MEMOP,col:[170,176,196],var:14,hi:[1,1583,0,ACOF,300]};
+D[MEMOP]    ={n:'Nitinol amassado (legado)',kind:POW,rho:6450,k:18,C:2.9,col:[142,146,168],var:30,hi:[1,1583,0,ACOF,300]}; // posição original em homeA[i]; >70 °C volta
 D[PORTA]    ={n:'Portal laranja',kind:FIX,rho:7850,k:.05,C:3,col:[255,140,30],var:40};
 D[PORTB]    ={n:'Portal azul',kind:FIX,rho:7850,k:.05,C:3,col:[40,150,255],var:40};
 D[METEORO]  ={n:'Meteorito (Fe-Ni)',kind:MOV,rho:7800,k:40,C:3.6,col:[96,84,78],var:26,hi:[1,1728,0,ACOF,250]};
@@ -170,7 +170,7 @@ RUB_T[BORO]=2763;RUB_S[BORO]=BORO;            // B₄C funde a ~2490 °C e volta
 const rubO=m=>m===LAVA||m===BASALTO?0:m;      // basalto/lava = origem padrão
 
 // ================= estado (estrutura de arrays) =================
-const vImm=new Uint8Array(N),homeA=new Int32Array(N).fill(-1); // homeA: posição de origem do nitinol (fx.js)
+const vImm=new Uint8Array(N),crS=new Uint8Array(N),crL=new Uint8Array(N),homeA=new Int32Array(N).fill(-1); // homeA: posição de origem do nitinol (fx.js)
  // imunidade ao vírus (passos) logo após ser curado
 const mat=new Uint8Array(N),shade=new Uint8Array(N),life=new Uint8Array(N),mv=new Uint8Array(N),vis=new Uint8Array(N);
 const T=new Float32Array(N),tOld=new Float32Array(N),pp=new Float32Array(N),gd=new Float32Array(N),lat=new Float32Array(N),st=new Float32Array(N),rhoA=new Float32Array(N);
@@ -213,7 +213,7 @@ function tb(T0,Lm,cap,p){ // Clausius–Clapeyron
 }
 
 function setCell(i,m,t){
-  mat[i]=m;T[i]=t;tOld[i]=t;lat[i]=0;life[i]=0;vImm[i]=0;homeA[i]=m===MEMO?i:-1;shade[i]=(rnd()*8)|0;st[i]=0;chg[i]=0;ion[i]=0;mxA[i]=0;myA[i]=0;pvx[i]=0;pvy[i]=0;
+  mat[i]=m;T[i]=t;tOld[i]=t;lat[i]=0;life[i]=0;vImm[i]=0;crS[i]=0;crL[i]=0;homeA[i]=m===MEMO?i:-1;shade[i]=(rnd()*8)|0;st[i]=0;chg[i]=0;ion[i]=0;mxA[i]=0;myA[i]=0;pvx[i]=0;pvy[i]=0;
   const p=P[i]>0?P[i]:PATM; pp[i]=p;
   gd[i]=kind[m]===GAS?p*molar[m]/(RG*t):0;
   if(m===FOGO){life[i]=60+(rnd()*60|0);lat[i]=0;}
@@ -535,23 +535,21 @@ acidR[ALCOOL]=3;acidR[CONCRETO]=4;acidR[AGUA]=5;acidR[SALMOURA]=5;
 // vírus: toca X primeiro → alvo = X; converte vizinhos (não gás, vida, paredes) em vírus com mesmo alvo; cada vírus vira X depois
 const VNO=new Uint8Array(NM);for(let m=0;m<NM;m++)if(kind[m]===GAS||isWall(m))VNO[m]=1;for(const m of [VIDA,VIDAM,VIRUS,VIRUSF,PORTA,PORTB])VNO[m]=1;
 let vAny=0,fxAny=0;
-const FXM=new Uint8Array(NM);for(const m of [GELO9,CRISTAL,MEMOP,PORTA,PORTB,METEORO])FXM[m]=1;
+const FXM=new Uint8Array(NM);for(const m of [CRISTAL,PORTA,PORTB,METEORO])FXM[m]=1;
 function virusStep(){
   if(!vAny)return; let any=0;
   for(let y=1;y<H-1;y++)for(let x=1;x<W-1;x++){const i=y*W+x;
     if(vImm[i])vImm[i]--;
     if(mat[i]!==VIRUS&&mat[i]!==VIRUSF)continue; any=1; if(mv[i]===stamp)continue; // recém-infectado espera o próximo passo
     let tg=life[i];
-    let b=i+W;while(b<N-W&&(mat[b]===VIRUS||mat[b]===VIRUSF))b+=W; // desce pela pilha de vírus até o que a sustenta
-    const fall=pvx[i]||pvy[i]||kind[mat[b]]===GAS; // em queda livre: só cai, não contamina
-    if(!fall)for(const j of [i-1,i+1,i-W,i+W]){const mj=mat[j];
+    for(const j of [i-1,i+1,i-W,i+W]){const mj=mat[j];
       if(!tg&&(mj===VIRUS||mj===VIRUSF)&&life[j]){setCell(i,AR,T[i]);break;} // semente que toca vírus já ativo some
       if(VNO[mj]||vImm[j]||bod[j]||(tkN&&tkM[i]!==tkM[j]))continue;
       if(!tg){convert(j,VIRUS);life[j]=mj;lat[j]=0;mv[j]=stamp;setCell(i,AR,T[i]);break;} // semente: contamina e some
-      if(rnd()<.35){convert(j,VIRUS);life[j]=tg;lat[j]=0;mv[j]=stamp;}
+      if(rnd()<.5){convert(j,VIRUS);life[j]=tg;lat[j]=0;mv[j]=stamp;}
     }
     if(mat[i]!==VIRUS&&mat[i]!==VIRUSF)continue;
-    if(tg&&(lat[i]+=1)>60+rnd()*400){convert(i,tg);vImm[i]=255;}
+    if(tg&&(lat[i]+=1)>25+rnd()*35){convert(i,tg);vImm[i]=255;}
   }
   vAny=any;
 }
@@ -1143,7 +1141,7 @@ const GROUPS=[
  ['Vida',[VIDA,VIDAM,VIRUS]],
  ['Radiação',[U235,PU239,UNAT,AMBE,RADIO,COBALTO,CESIO,GRAFITE,BORO,CHUMBO,PFIS,CORIO,RADONIO]],
  ['Explosivos',[C4,NITRO,HNO3]],
- ['Caos',[GELO9,CRISTAL,MEMO,PORTA,PORTB]],
+ ['Caos',[CRISTAL,PORTA,PORTB]],
  ['Ferramentas',[ERASE,HEAT,COOL,CHGP,CHGN,FLIP,SPARK,WIND,CYCL,GRAVT,TKT,MECHT,JNTT,METT,TIMET]]
 ];
 const SUB={[ERASE]:'',[BEDROCK]:'indestrutível',[HEAT]:'+Q',[COOL]:'−Q',[RESIST]:'aquecedor',[FOGO]:'~1100 °C',[VAPOR]:'gás',[HELIO]:'gás',[NEON]:'brilha',
@@ -1154,17 +1152,13 @@ NAMES[GRAVT]='Gravidade';SUB[GRAVT]='massa';
 NAMES[METT]='Meteoro';SUB[METT]='impacto';NAMES[TIMET]='Inversor de tempo';SUB[TIMET]='rebobina';
 DESC[METT]='clique: meteorito de ferro (tamanho = pincel, velocidade no painel) cai na diagonal até o ponto · impacto libera ½mv²: devagar só empurra; rápido abre cratera, ferve água, funde areia em vidro e derrete ou vaporiza o próprio ferro';
 DESC[TIMET]='segure sobre uma área para rodar o tempo para trás só ali (até ~4 s) · ao soltar a física segue dali';
-Object.assign(SUB,{[GELO9]:'congela água',[CRISTAL]:'cresce em salmoura',[MEMO]:'volta à forma',[PORTA]:'entrada/saída',[PORTB]:'entrada/saída'});
+Object.assign(SUB,{[CRISTAL]:'cresce',[PORTA]:'entrada/saída',[PORTB]:'entrada/saída'});
 Object.assign(DESC,{
- [GELO9]:'forma de gelo que funde a 45,8 °C e transforma toda água, salmoura, vapor, nuvem e gelo que toca em mais gelo-nove · calor acima de 46 °C derrete',
- [CRISTAL]:'semente: cresce em dendritos dentro da água salgada · frágil (3 MPa) e quebra por choque térmico, vira sal',
- [MEMO]:'liga com memória de forma · explosão amassa em pó, mas cada grão lembra onde estava · aqueça acima de 70 °C e ele volta voando para a forma original',
+ [CRISTAL]:'semente: cresce num floco (6 braços retos em ângulos irregulares, que afinam e ramificam) de tamanho ∝ grossura da base · pedaço arrancado vira floco novo a partir da parte mais grossa em ar ou líquido · frágil (3 MPa) e quebra por choque térmico, vira sal',
  [PORTA]:'portal: tudo que encosta (líquido, pó, sólido solto, um pouco de gás) sai por um portal azul, com o mesmo embalo',
  [PORTB]:'portal: tudo que encosta sai por um portal laranja'});
 {const dot=(c,e)=>'<svg viewBox="0 0 32 32"><circle cx="16" cy="16" r="10" fill="'+c+'" stroke="'+e+'" stroke-width="2"/></svg>';
- Object.assign(IC,{[GELO9]:'<svg viewBox="0 0 32 32"><path d="M16 4v24M5.6 10l20.8 12M5.6 22l20.8-12" stroke="#d6f0ff" stroke-width="2.4" stroke-linecap="round"/><text x="16" y="20" text-anchor="middle" font-size="9" font-family="monospace" font-weight="700" fill="#3a7dbf">9</text></svg>',
-  [CRISTAL]:'<svg viewBox="0 0 32 32"><path d="M16 3l5 8-5 18-5-18z" fill="#e8baf6" stroke="#fff" stroke-width="1.2"/><path d="M8 12l3 4-2 9-4-8zM24 12l-3 4 2 9 4-8z" fill="#c890e0"/></svg>',
-  [MEMO]:'<svg viewBox="0 0 32 32"><path d="M5 22c4-10 8 4 11-6s7 6 11-4" stroke="#aab0c4" stroke-width="3" fill="none" stroke-linecap="round"/><path d="M5 26h22" stroke="#ff9a4a" stroke-width="1.6" stroke-dasharray="2 2"/></svg>',
+ Object.assign(IC,{[CRISTAL]:'<svg viewBox="0 0 32 32"><path d="M16 3l5 8-5 18-5-18z" fill="#e8baf6" stroke="#fff" stroke-width="1.2"/><path d="M8 12l3 4-2 9-4-8zM24 12l-3 4 2 9 4-8z" fill="#c890e0"/></svg>',
   [PORTA]:'<svg viewBox="0 0 32 32"><ellipse cx="16" cy="16" rx="8" ry="12" fill="#1a0e04" stroke="#ff8c1e" stroke-width="3"/></svg>',
   [PORTB]:'<svg viewBox="0 0 32 32"><ellipse cx="16" cy="16" rx="8" ry="12" fill="#04101a" stroke="#2896ff" stroke-width="3"/></svg>',
   [METT]:'<svg viewBox="0 0 32 32"><path d="M4 4l14 14" stroke="#ff8a2a" stroke-width="4" stroke-linecap="round" opacity=".6"/><circle cx="20" cy="20" r="6" fill="#60544e" stroke="#ffb060" stroke-width="1.6"/></svg>',
@@ -1186,7 +1180,7 @@ Object.assign(IC,{[U235]:trefoil('#3d5a2a','#b7f27a'),[PU239]:trefoil('#5a3a2a',
  [AMBE]:trefoil('#2a2f4a','#9ab0ff'),[RADIO]:trefoil('#1a3a28','#8affb0'),[COBALTO]:trefoil('#2a3448','#8fb4ff'),[CESIO]:trefoil('#4a4020','#f2dc7a'),
  [CORIO]:trefoil('#5a2a10','#ffa040'),[PFIS]:trefoil('#3a3530','#c8b890'),[RADONIO]:trefoil('#202830','#a0ffd0'),
  [GRAFITE]:blk('#2b2d31','#8a8d95','C'),[BORO]:blk('#3a3530','#d8c08a','B'),[CHUMBO]:blk('#4a4e58','#c8ccd8','Pb'),[CHUMBOF]:blk('#6a6e78','#e8ecf8','Pb'),
- [VIRUS]:'<svg viewBox="0 0 32 32"><g stroke="#96ec3c" stroke-width="2.2" stroke-linecap="round"><path d="M16 4v5M16 23v5M4 16h5M23 16h5M7.5 7.5l3.5 3.5M21 21l3.5 3.5M24.5 7.5L21 11M11 21l-3.5 3.5"/></g><circle cx="16" cy="16" r="7" fill="#5c9a1e" stroke="#c8ff8a" stroke-width="1.6"/><circle cx="14" cy="14" r="1.6" fill="#c8ff8a"/><circle cx="18.5" cy="17.5" r="1.2" fill="#c8ff8a"/></svg>',
+ [VIRUS]:'<svg viewBox="0 0 32 32"><g stroke="#c050e0" stroke-width="2.2" stroke-linecap="round"><path d="M16 4v5M16 23v5M4 16h5M23 16h5M7.5 7.5l3.5 3.5M21 21l3.5 3.5M24.5 7.5L21 11M11 21l-3.5 3.5"/></g><circle cx="16" cy="16" r="7" fill="#7a1e96" stroke="#f0b8ff" stroke-width="1.6"/><circle cx="14" cy="14" r="1.6" fill="#f0b8ff"/><circle cx="18.5" cy="17.5" r="1.2" fill="#f0b8ff"/></svg>',
  [VIDAM]:'<svg viewBox="0 0 32 32"><g fill="#ce60e2"><rect x="12" y="5" width="7" height="7"/><rect x="19" y="12" width="7" height="7"/><rect x="5" y="19" width="7" height="7"/><rect x="12" y="19" width="7" height="7"/><rect x="19" y="19" width="7" height="7"/></g></svg>'});
 Object.assign(SUB,{[U235]:'físsil',[PU239]:'físsil',[UNAT]:'0,7% ²³⁵U',[AMBE]:'fonte n',[RADIO]:'α γ',[COBALTO]:'γ forte',[CESIO]:'β γ solúvel',
  [CORIO]:'lava nuclear',[PFIS]:'precipitação',[RADONIO]:'gás α',[GRAFITE]:'moderador',[BORO]:'absorve n',[CHUMBO]:'blinda γ',[VIDAM]:'B36/S23',[VIRUS]:'contágio'});
@@ -1205,7 +1199,7 @@ Object.assign(DESC,{
  [BORO]:'boro-10 · absorve nêutrons térmicos (barra de controle)',
  [CHUMBO]:'ρ 11 340 · melhor blindagem γ por espessura · funde 327 °C',
  [VIDAM]:'vida mutante (radiação) · regra HighLife B36/S23 (nasce com 3 ou 6 vizinhos)',
- [VIRUS]:'pó: o grão some ao tocar o 1º material e o contamina; cada infectado contamina vizinhos e depois tudo vira esse material · não infecta gases, vida nem paredes/bedrock · sem cura'});
+ [VIRUS]:'pó: o grão some ao tocar o 1º material e o contamina; infectado vira pó roxo que cai, contamina vizinhos em onda e logo volta ao material original · não infecta gases, vida nem paredes/bedrock · sem cura'});
 // ================= paleta de materiais (abas + busca) e trilho de ferramentas =================
 const MODES=[
  ['free','Pincel redondo','arrastar para desenhar (B)','<circle cx="12" cy="12" r="7"/>'],

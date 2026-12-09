@@ -1,8 +1,72 @@
 // ================= materiais/ferramentas de caos =================
-// gelo-nove, cristal, nitinol (memória de forma), portais, meteoro; inversor de tempo
-const G9T=new Uint8Array(NM);for(const m of [AGUA,SALMOURA,VAPOR,NUVEM,GRANIZO,GELO])G9T[m]=1;
-const MEMO_AF=343.15; // nitinol volta à forma acima de ~70 °C
+// cristal, portais, meteoro; inversor de tempo
 const portA=new Int32Array(N),portB=new Int32Array(N);
+// ---- cristal ----
+// Floco: semente (força ∝ √massa do pedaço) solta 6 braços retos a ~60° com desvio aleatório (ângulo qualquer, traçado a partir da origem do braço);
+// braço é um prisma que afina até a ponta e solta galhos a ~±60° com desvio (até 2 níveis). Tamanho limitado pelo comprimento dos braços.
+const crR=new Uint8Array(N),crSd=new Uint8Array(N),crD=new Uint8Array(N),crK=new Uint8Array(N),crN=new Uint8Array(N),crOx=new Int16Array(N),crOy=new Int16Array(N); // força restante na espinha (p/ rebrotar), semente (orientação+1), direção (ângulo/256; na semente: rotação do floco), nível, passos dados, origem do braço
+const CCOS=new Float32Array(256),CSIN=new Float32Array(256);for(let a=0;a<256;a++){CCOS[a]=Math.cos(a*Math.PI/128);CSIN[a]=Math.sin(a*Math.PI/128);} // ângulo em 1/256 de volta
+const crH=(i,a)=>{let h=(i*374761393+a*668265263)|0;h=Math.imul(h^h>>>13,1274126177);return ((h^h>>>16)>>>0)/4294967296;}; // aleatório fixo por célula (rebrota igual)
+const crArmA=(i,a)=>(crD[i]+a*43+((crH(i,a)-.5)*16|0))&255; // braço a da semente: ~60° ± 11°
+const crArmL=(i,a)=>crSL[i]*(.7+.5*crH(i,a+9))|0;
+const crBrA=(i,s)=>(crD[i]+(s?1:-1)*(43+((crH(i,s+20)-.5)*22|0)))&255; // galho: ±60° ± 15°
+const CR_HW=[3,1,0],CR_BR=6; // comprimento do braço, meia-espessura máx. por nível, passo entre galhos
+function crFree(j){const m=mat[j],k=kind[m];return (k===GAS||k===LIQ)&&!isWall(m)&&T[j]<370;}
+function crPut(j,i){const g=kind[mat[j]]===GAS;convert(j,CRISTAL);if(g)gd[j]=0;T[j]+=1;mv[j]=stamp;crS[j]=1;crL[j]=0;crR[j]=0;crSd[j]=0;}
+// força = base: a cada CR_TICK passos rotula os pedaços de cristal (vizinhança 8); pedaço sem semente (recém-pintado,
+// arrancado ou que perdeu a semente) recomeça como floco novo a partir do ponto mais grosso (base), com braço ∝ cristal
+// num disco de raio CR_BR0 em volta da base: base grossa → braços longos; lasca fina → quase não cresce
+const crSL=new Uint8Array(N),crLab=new Int32Array(N),crStk=new Int32Array(N);let crGen=0,crTick=0;
+const CR_TICK=20,CR_MIN=6,CR_MAX=60,CR_BR0=4,CR_PER=1.1; // braço = CR_MIN + CR_PER·(células na base), teto CR_MAX
+function crBase(i){let c=0;for(let dy=-CR_BR0;dy<=CR_BR0;dy++)for(let dx=-CR_BR0;dx<=CR_BR0;dx++){if(dx*dx+dy*dy>CR_BR0*CR_BR0+1)continue;const j=i+dy*W+dx;if(j>=0&&j<N&&mat[j]===CRISTAL)c++;}return c;}
+function crLabel(){
+  if(++crGen>2e9){crGen=1;crLab.fill(0);}
+  const g=crGen;
+  for(let i0=W;i0<N-W;i0++){if(mat[i0]!==CRISTAL||crLab[i0]===g)continue;
+    let sp=0,seeded=0;crStk[sp++]=i0;crLab[i0]=g;
+    const cells=[];
+    while(sp){const i=crStk[--sp];cells.push(i);if(crSd[i]&&crS[i])seeded=1;
+      for(let dy=-W;dy<=W;dy+=W)for(let dx=-1;dx<=1;dx++){const j=i+dy+dx;if(j<W||j>=N-W)continue;if(mat[j]===CRISTAL&&crLab[j]!==g){crLab[j]=g;crStk[sp++]=j;}}}
+    if(seeded)continue;
+    let best=cells[0],bc=-1; // base = célula com mais cristal em volta
+    for(const i of cells){crS[i]=1;crL[i]=0;crR[i]=0;crSd[i]=0;const c=crBase(i);if(c>bc){bc=c;best=i;}}
+    crSeed(best,best%W,(best/W)|0,Math.min(CR_MAX,CR_MIN+CR_PER*bc)|0);
+  }
+}
+function crSeed(i,x,y,len){
+  crSd[i]=1;crS[i]=1;crR[i]=0;crSL[i]=len;crD[i]=(rnd()*256)|0; // rotação aleatória
+  for(let a=0;a<6;a++)crArm(i,x,y,crArmA(i,a),crArmL(i,a),0);
+}
+function crArm(i,x,y,d,len,k){crL[i]=0;crStep(i,x,y,d,len,k,x,y,0);} // começa na célula i (origem)
+// avança 1 passo do braço: célula = origem + n·(cos,sin) arredondado; ocupa a próxima e engrossa ao redor
+function crStep(i,x,y,d,L,k,ox,oy,n){
+  if(L<=1)return;
+  let nx,ny,m=n;
+  do{m++;nx=Math.round(ox+CCOS[d]*m);ny=Math.round(oy+CSIN[d]*m);}while(nx===x&&ny===y);
+  if(nx<2||ny<2||nx>=W-2||ny>=H-2)return;
+  const j=ny*W+nx;
+  if(mat[j]===CRISTAL){if(!crS[j]||crL[j]||crR[j]||crSd[j])return;} // próprio corpo (engrossamento) vira ponta; outra ponta/semente: para
+  else{if(!crFree(j)||!sameTk(i,j))return;crPut(j,i);}
+  mv[j]=stamp;crL[j]=L-1;crR[j]=L-1;crD[j]=d;crK[j]=k;crN[j]=m;crOx[j]=ox;crOy[j]=oy;
+  const h=Math.min(CR_HW[k],(L/7)|0); // afina até a ponta
+  for(let qy=-h;qy<=h;qy++)for(let qx=-h;qx<=h;qx++){if(qx*qx+qy*qy>h*h+h)continue;
+    const q=j+qy*W+qx;if(q!==j&&crFree(q)&&sameTk(i,q))crPut(q,i);}
+  if(k<2&&L>6&&L%CR_BR===0){const bl=(L*.5)|0; // galhos simétricos a ±60°
+    crBranch(j,nx,ny,crBrA(j,1),bl,k+1);crBranch(j,nx,ny,crBrA(j,0),bl,k+1);}
+}
+function crBranch(j,x,y,d,len,k){crStep(j,x,y,d,len,k,x,y,0);} // galho parte da célula do tronco
+// rebrota: célula da espinha cuja próxima célula sumiu volta a ser ponta com a força que tinha ali; idem galhos e braços da semente
+function crNext(d,ox,oy,n,x,y){let nx,ny,m=n;do{m++;nx=Math.round(ox+CCOS[d]*m);ny=Math.round(oy+CSIN[d]*m);}while(nx===x&&ny===y);return ny*W+nx;}
+const crOpen=j=>mat[j]!==CRISTAL||!(crR[j]||crL[j]||crSd[j]); // vazio ou só engrossamento
+function crRegrow(i,x,y){
+  if(crSd[i]){for(let a=0;a<6;a++){const d=crArmA(i,a);if(crOpen(crNext(d,x,y,0,x,y)))crArm(i,x,y,d,crArmL(i,a),0);}return;}
+  const R=crR[i],d=crD[i],k=crK[i];
+  if(crOpen(crNext(d,crOx[i],crOy[i],crN[i],x,y))){crStep(i,x,y,d,R,k,crOx[i],crOy[i],crN[i]);}
+  const L=R+1;
+  if(k<2&&L>6&&L%CR_BR===0){const bl=(L*.5)|0;
+    for(const b of [crBrA(i,1),crBrA(i,0)])if(crOpen(crNext(b,x,y,0,x,y)))crBranch(i,x,y,b,bl,k+1);}
+}
+function crTip(i,x,y){const L=crL[i];crL[i]=0;crStep(i,x,y,crD[i],L,crK[i],crOx[i],crOy[i],crN[i]);}
 const sameTk=(i,j)=>!(tkN&&tkM[i]!==tkM[j]);
 const movable=j=>{const k=kind[mat[j]];return (k===LIQ||k===POW||k===MOV)&&!bod[j];};
 
@@ -89,30 +153,16 @@ function fxStep(){
   timeRecord();
   if(!fxAny)return;
   meteorFly();
-  let any=0,nA=0,nB=0;
+  let any=0,nA=0,nB=0,crAny=0;
   for(let y=1;y<H-1;y++)for(let x=1;x<W-1;x++){const i=y*W+x,m=mat[i];
     if(!FXM[m])continue; any=1;
     if(m===PORTA){portA[nA++]=i;continue;}
     if(m===PORTB){portB[nB++]=i;continue;}
     if(mv[i]===stamp)continue;
-    if(m===GELO9){ // núcleo de cristalização: toda água vizinha vira gelo-nove
-      for(const j of [i-1,i+1,i-W,i+W]){const mj=mat[j];
-        if(G9T[mj]&&sameTk(i,j)&&rnd()<.5){const g=kind[mj]===GAS;convert(j,GELO9);if(g)gd[j]=0;if(T[j]>300)T[j]=300;mv[j]=stamp;}}
-    }
-    else if(m===CRISTAL){ // dendrito: cresce numa célula de salmoura que só toca um cristal
-      if(rnd()<.08){const j=nbOf(i,rnd());
-        if(mat[j]===SALMOURA&&T[j]<370&&sameTk(i,j)&&(mat[j-1]===CRISTAL)+(mat[j+1]===CRISTAL)+(mat[j-W]===CRISTAL)+(mat[j+W]===CRISTAL)===1){
-          convert(j,CRISTAL);T[j]+=1;mv[j]=stamp;}}
-    }
-    else if(m===MEMOP){ // nitinol amassado quente voa de volta à posição original
-      const h=homeA[i];if(h<0||T[i]<MEMO_AF)continue;
-      if(h===i){pvx[i]=0;pvy[i]=0;convert(i,MEMO);homeA[i]=h;continue;}
-      const hx=h%W,hy=(h/W)|0,dx=hx-x,dy=hy-y,d=Math.hypot(dx,dy);
-      if(d>2){const v=Math.min(2.5,d*.4);pvx[i]=dx/d*v;pvy[i]=dy/d*v;flyOn=true;continue;}
-      pvx[i]=0;pvy[i]=0;
-      const j=Math.abs(dx)>=Math.abs(dy)?i+Math.sign(dx):i+Math.sign(dy)*W,k=kind[mat[j]];
-      if((k===GAS||k===LIQ||mat[j]===MEMOP)&&!bod[j]&&sameTk(i,j)){swapRaw(i,j);mv[j]=stamp;
-        if(j===h){convert(j,MEMO);homeA[j]=h;}}
+    if(m===CRISTAL){ // só pontas ativas (crL>0) e espinha/semente (rebrota) trabalham; pedaços novos/soltos: crLabel
+      crAny=1;if(!crS[i])continue;
+      if(crL[i]){if(rnd()<.35)crTip(i,x,y);}
+      else if((crR[i]>1||crSd[i])&&rnd()<.02)crRegrow(i,x,y);
     }
     else if(m===METEORO){ // armado: rastro de fogo e explosão ao bater
       const id=life[i];if(!id||!metArm[id])continue;
@@ -128,6 +178,7 @@ function fxStep(){
     }
   }
   if(nA&&nB){portal(portA,nA,portB,nB);portal(portB,nB,portA,nA);}
+  if(crAny&&++crTick>=CR_TICK){crTick=0;crLabel();}
   fxAny=any;
 }
 // tudo que encosta num portal sai pelo outro, com o embalo voltado para fora
