@@ -7,7 +7,7 @@ const sameTk=(i,j)=>!(tkN&&tkM[i]!==tkM[j]);
 const movable=j=>{const k=kind[mat[j]];return (k===LIQ||k===POW||k===MOV)&&!bod[j];};
 
 // ---- meteoro ----
-const metW=new Float32Array(256),metArm=new Uint8Array(256);let metId=0;
+const metW=new Float32Array(256),metArm=new Uint8Array(256),metVx=new Float32Array(256),metVy=new Float32Array(256);let metId=0;
 function meteorLaunch(cx,cy){
   if(meteorLaunch.s===strokeId)return; meteorLaunch.s=strokeId; // um por clique
   const r=Math.max(1,Math.min(brush,7)),dir=rnd()<.5?-1:1;
@@ -21,9 +21,16 @@ function meteorLaunch(cx,cy){
     const i=y*W+x;if(kind[mat[i]]!==GAS||tkM[i])continue;
     setCell(i,METEORO,1500);life[i]=id;pvx[i]=vx;pvy[i]=vy;n++;
   }
-  metW[id]=.6*n;metArm[id]=n?1:0;flyOn=true;fxAny=1; // ~20 km/s reduzidos à escala: 0,6 kg TNT por célula
+  metW[id]=.15*n;metArm[id]=n?1:0;metVx[id]=vx;metVy[id]=vy;flyOn=true;fxAny=1; // energia de impacto reduzida à escala: 0,15 kg TNT por célula
 }
 
+function meteorImpact(id,i0){ // vaporiza o meteorito inteiro numa explosão só (sem estilhaços incandescentes sobrando)
+  metArm[id]=0;let n=0;
+  for(let i=W;i<N-W;i++)if(mat[i]===METEORO&&life[i]===id)n++;
+  const w=metW[id]/Math.max(1,n);
+  for(let i=W;i<N-W;i++)if(mat[i]===METEORO&&life[i]===id){pvx[i]=0;pvy[i]=0;life[i]=0;detonate(i,w);}
+  detonate(i0,0);
+}
 // ---- inversor de tempo: anel de quadros do estado local, rebobinado só sob o pincel ----
 const TR_N=40,TR_EVERY=6;
 const trMat=[],trT=[],trGd=[],trLife=[],trPx=[],trPy=[],trHome=[];
@@ -85,13 +92,15 @@ function fxStep(){
     }
     else if(m===METEORO){ // armado: rastro de fogo e explosão ao bater
       const id=life[i];if(!id||!metArm[id])continue;
-      const vx=pvx[i],vy=pvy[i],s=Math.hypot(vx,vy);
-      let hit=s<.6;
-      if(!hit)for(const j of [i-1,i+1,i-W,i+W]){const mj=mat[j];if(kind[mj]!==GAS&&mj!==METEORO){hit=true;break;}}
-      if(hit){metArm[id]=0;detonate(i,metW[id]);continue;}
-      T[i]=Math.max(T[i],1500);
+      const vx=metVx[id],vy=metVy[id],s=Math.hypot(vx,vy);
+      pvx[i]=vx;pvy[i]=vy;flyOn=true; // sem arrasto enquanto cai: só para ao bater
+      let hit=false;
+      for(const j of [i-1,i+1,i-W,i+W]){const mj=mat[j],k=kind[mj]; // chão de verdade: sólido, líquido ou grão apoiado (não poeira no ar)
+        if(k===GAS||mj===METEORO)continue;
+        if(k===FIX||k===LIQ||kind[mat[j+W]]!==GAS||isWall(mj)){hit=true;break;}}
+      if(hit){meteorImpact(id,i);continue;}
       const b=i-Math.round(vx/s)-Math.round(vy/s)*W;
-      if(mat[b]===AR&&rnd()<.6){setCell(b,FOGO,1800);life[b]=10+(rnd()*20|0);}
+      if(mat[b]===AR&&rnd()<.2){setCell(b,FOGO,1200);life[b]=4+(rnd()*8|0);}
     }
   }
   if(nA&&nB){portal(portA,nA,portB,nB);portal(portB,nB,portA,nA);}
