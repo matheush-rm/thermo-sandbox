@@ -7,7 +7,7 @@ const AR=0,PAREDE=1,AGUA=2,SALMOURA=3,OLEO=4,MERCURIO=5,MEL=6,ALCOOL=7,LAVA=8,N2
   GELO=22,HGS=23,AREIA=24,SAL=25,CACOS=26,ENTULHO=27,SUCATA=28,CINZA=29,VAPOR=30,VALC=31,N2G=32,VHG=33,
   FUMACA=34,FOGO=35,HELIO=36,COBRE=37,COBREF=38,NICROMO=39,IMA=40,LIMALHA=41,FERROFL=42,FONTEP=43,FONTEN=44,
   TERRA=45,NUVEM=46,GRANIZO=47,VIDA=48,C4=49,NITRO=50,HNO3=51,
-  U235=52,PU239=53,UNAT=54,CORIO=55,PFIS=56,RADIO=57,RADONIO=58,COBALTO=59,CESIO=60,CHUMBO=61,CHUMBOF=62,GRAFITE=63,BORO=64,AMBE=65,VIDAM=66,NEON=67,BEDROCK=68,ESPO=69,ESPX=70,VMIN=71,ESCORIA=72,NM=73;
+  U235=52,PU239=53,UNAT=54,CORIO=55,PFIS=56,RADIO=57,RADONIO=58,COBALTO=59,CESIO=60,CHUMBO=61,CHUMBOF=62,GRAFITE=63,BORO=64,AMBE=65,VIDAM=66,NEON=67,BEDROCK=68,ESPO=69,ESPX=70,VMIN=71,ESCORIA=72,VIRUS=73,NM=74;
 const ERASE=100,HEAT=101,COOL=102,CHGP=103,CHGN=104,FLIP=105,SPARK=106,WIND=107,CYCL=108;
 const isWall=m=>m===PAREDE||m===BEDROCK; // indestrutíveis: nada atravessa; bedrock só sai com a borracha
 const GRAVT=120; // ferramenta Gravidade (grav.js)
@@ -92,6 +92,7 @@ D[CHUMBOF]  ={n:'Chumbo fundido',kind:LIQ,rho:10660,k:16,C:1.5,beta:1.2e-4,kap:2
 D[GRAFITE]  ={n:'Grafite (moderador)',kind:FIX,rho:1700,k:120,C:1.2,str:20e6,crush:CINZA,col:[50,50,56],var:8,ign:1020,fl:200,fsp:.02};
 D[BORO]     ={n:'Carbeto de boro (absorvedor)',kind:FIX,rho:2520,k:30,C:2.4,str:300e6,crush:ENTULHO,col:[36,42,36],var:6,hi:[1,2763,0,LAVA,150]};
 D[AMBE]     ={n:'Fonte de nêutrons (Am-Be)',kind:FIX,rho:3000,k:5,C:2,col:[196,118,220],var:6};
+D[VIRUS]    ={n:'Vírus',kind:FIX,rho:1200,k:.5,C:2,col:[150,236,60],var:60}; // alvo em life[i], tempo em lat[i] (virusStep)
 D[VIDAM]    ={n:'Vida mutante (B36/S23)',kind:FIX,rho:1050,k:.5,C:3.6,str:400e3,crush:CINZA,col:[206,96,226],var:24,ign:450,fl:20,fsp:.5};
 
 // elétrico: [σ condutividade S/m, εr permissividade relativa, rigidez dielétrica MV/m (0 = não rompe)]
@@ -107,7 +108,7 @@ const EL={
  [C4]:[1e-12,3,15],[NITRO]:[1e-9,19,10],[HNO3]:[50,50,0],
  [U235]:[3.6e6,1,0],[PU239]:[6.7e5,1,0],[UNAT]:[3.6e6,1,0],[CORIO]:[1e5,1,0],[PFIS]:[1e-6,5,3],[RADIO]:[1e-6,6,5],[RADONIO]:[1e-14,1,2.5],
  [COBALTO]:[1.6e7,1,0],[CESIO]:[1e-8,6,10],[CHUMBO]:[4.8e6,1,0],[CHUMBOF]:[1e6,1,0],[GRAFITE]:[1e5,1,0],[BORO]:[1e2,8,0],[AMBE]:[1e-6,5,5],[VIDAM]:[.5,50,0],
- [VMIN]:[1e-6,1,1],[ESCORIA]:[1e-7,6,10],[ESPO]:[0,3.5,0],[ESPX]:[0,3.5,0] // esmalte isola; condução só pelos terminais (em.js, bobinas)
+ [VMIN]:[1e-6,1,1],[ESCORIA]:[1e-7,6,10],[VIRUS]:[1e-6,5,5],[ESPO]:[0,3.5,0],[ESPX]:[0,3.5,0] // esmalte isola; condução só pelos terminais (em.js, bobinas)
 };
 // coef. térmico da resistividade (1/K)
 const ALPHA={[COBRE]:.0039,[LATA]:.0039,[ACO]:.005,[NICROMO]:.0004,[MERCURIO]:.0009,[IMA]:.001,[ALUF]:.001,[COBREF]:.001,[ACOF]:.001};
@@ -157,6 +158,7 @@ RUB_T[BORO]=2763;RUB_S[BORO]=BORO;            // B₄C funde a ~2490 °C e volta
 const rubO=m=>m===LAVA||m===BASALTO?0:m;      // basalto/lava = origem padrão
 
 // ================= estado (estrutura de arrays) =================
+const vImm=new Uint8Array(N); // imunidade ao vírus (passos) logo após ser curado
 const mat=new Uint8Array(N),shade=new Uint8Array(N),life=new Uint8Array(N),mv=new Uint8Array(N),vis=new Uint8Array(N);
 const T=new Float32Array(N),tOld=new Float32Array(N),pp=new Float32Array(N),gd=new Float32Array(N),lat=new Float32Array(N),st=new Float32Array(N),rhoA=new Float32Array(N);
 let P=new Float32Array(N),Pn=new Float32Array(N);
@@ -198,11 +200,12 @@ function tb(T0,Lm,cap,p){ // Clausius–Clapeyron
 }
 
 function setCell(i,m,t){
-  mat[i]=m;T[i]=t;tOld[i]=t;lat[i]=0;life[i]=0;shade[i]=(rnd()*8)|0;st[i]=0;chg[i]=0;ion[i]=0;mxA[i]=0;myA[i]=0;pvx[i]=0;pvy[i]=0;
+  mat[i]=m;T[i]=t;tOld[i]=t;lat[i]=0;life[i]=0;vImm[i]=0;shade[i]=(rnd()*8)|0;st[i]=0;chg[i]=0;ion[i]=0;mxA[i]=0;myA[i]=0;pvx[i]=0;pvy[i]=0;
   const p=P[i]>0?P[i]:PATM; pp[i]=p;
   gd[i]=kind[m]===GAS?p*molar[m]/(RG*t):0;
   if(m===FOGO){life[i]=60+(rnd()*60|0);lat[i]=0;}
   else if(m===FUMACA) life[i]=150;
+  else if(m===VIRUS) vAny=1;
   radClearCell(i);
 }
 function convert(i,to){
@@ -227,6 +230,7 @@ function swapRaw(i,j){
   let t=mat[i];mat[i]=mat[j];mat[j]=t;
   t=shade[i];shade[i]=shade[j];shade[j]=t;
   t=life[i];life[i]=life[j];life[j]=t;
+  t=vImm[i];vImm[i]=vImm[j];vImm[j]=t;
   let f=T[i];T[i]=T[j];T[j]=f;
   f=tOld[i];tOld[i]=tOld[j];tOld[j]=f;
   f=pp[i];pp[i]=pp[j];pp[j]=f;
@@ -513,6 +517,24 @@ const acidR=new Uint8Array(NM); // 1 metal, 2 orgânico, 3 álcool, 4 alcalino (
 for(const m of [ACO,LATA,COBRE,SUCATA,LIMALHA,IMA,MERCURIO])acidR[m]=1;
 for(const m of [MADEIRA,MADEIRAE,ISOPOR,ISOPORC,OLEO,MEL,VIDA,VIDAM])acidR[m]=2;
 acidR[ALCOOL]=3;acidR[CONCRETO]=4;acidR[AGUA]=5;acidR[SALMOURA]=5;
+// vírus: toca X primeiro → alvo = X; converte vizinhos (não gás, vida, paredes) em vírus com mesmo alvo; cada vírus vira X depois
+const VNO=new Uint8Array(NM);for(let m=0;m<NM;m++)if(kind[m]===GAS||isWall(m))VNO[m]=1;for(const m of [VIDA,VIDAM,VIRUS])VNO[m]=1;
+let vAny=0;
+function virusStep(){
+  if(!vAny)return; let any=0;
+  for(let y=1;y<H-1;y++)for(let x=1;x<W-1;x++){const i=y*W+x;
+    if(vImm[i])vImm[i]--;
+    if(mat[i]!==VIRUS)continue; any=1; if(mv[i]===stamp)continue; // recém-infectado espera o próximo passo
+    let tg=life[i];
+    for(const j of [i-1,i+1,i-W,i+W]){const mj=mat[j];
+      if(VNO[mj]||vImm[j]||bod[j]||(tkN&&tkM[i]!==tkM[j]))continue;
+      if(!tg){tg=mj;life[i]=tg;lat[i]=0;}
+      if(rnd()<.35){convert(j,VIRUS);life[j]=tg;lat[j]=0;mv[j]=stamp;}
+    }
+    if(tg&&(lat[i]+=1)>60+rnd()*400){convert(i,tg);vImm[i]=255;}
+  }
+  vAny=any;
+}
 function stateStep(){
   for(let y=1;y<H-1;y++){
     const row=y*W;
@@ -1096,7 +1118,7 @@ const GROUPS=[
  ['Elétrica',[COBRE,NICROMO,FONTEP,FONTEN,TERRA]],
  ['Magnetismo',[IMA,ESPO,ESPX,LIMALHA,FERROFL]],
  ['Clima',[NUVEM,GRANIZO]],
- ['Vida',[VIDA,VIDAM]],
+ ['Vida',[VIDA,VIDAM,VIRUS]],
  ['Radiação',[U235,PU239,UNAT,AMBE,RADIO,COBALTO,CESIO,GRAFITE,BORO,CHUMBO,PFIS,CORIO,RADONIO]],
  ['Explosivos',[C4,NITRO,HNO3]],
  ['Ferramentas',[ERASE,HEAT,COOL,CHGP,CHGN,FLIP,SPARK,WIND,CYCL,GRAVT,TKT,MECHT,JNTT]]
@@ -1123,9 +1145,10 @@ Object.assign(IC,{[U235]:trefoil('#3d5a2a','#b7f27a'),[PU239]:trefoil('#5a3a2a',
  [AMBE]:trefoil('#2a2f4a','#9ab0ff'),[RADIO]:trefoil('#1a3a28','#8affb0'),[COBALTO]:trefoil('#2a3448','#8fb4ff'),[CESIO]:trefoil('#4a4020','#f2dc7a'),
  [CORIO]:trefoil('#5a2a10','#ffa040'),[PFIS]:trefoil('#3a3530','#c8b890'),[RADONIO]:trefoil('#202830','#a0ffd0'),
  [GRAFITE]:blk('#2b2d31','#8a8d95','C'),[BORO]:blk('#3a3530','#d8c08a','B'),[CHUMBO]:blk('#4a4e58','#c8ccd8','Pb'),[CHUMBOF]:blk('#6a6e78','#e8ecf8','Pb'),
+ [VIRUS]:'<svg viewBox="0 0 32 32"><g stroke="#96ec3c" stroke-width="2.2" stroke-linecap="round"><path d="M16 4v5M16 23v5M4 16h5M23 16h5M7.5 7.5l3.5 3.5M21 21l3.5 3.5M24.5 7.5L21 11M11 21l-3.5 3.5"/></g><circle cx="16" cy="16" r="7" fill="#5c9a1e" stroke="#c8ff8a" stroke-width="1.6"/><circle cx="14" cy="14" r="1.6" fill="#c8ff8a"/><circle cx="18.5" cy="17.5" r="1.2" fill="#c8ff8a"/></svg>',
  [VIDAM]:'<svg viewBox="0 0 32 32"><g fill="#ce60e2"><rect x="12" y="5" width="7" height="7"/><rect x="19" y="12" width="7" height="7"/><rect x="5" y="19" width="7" height="7"/><rect x="12" y="19" width="7" height="7"/><rect x="19" y="19" width="7" height="7"/></g></svg>'});
 Object.assign(SUB,{[U235]:'físsil',[PU239]:'físsil',[UNAT]:'0,7% ²³⁵U',[AMBE]:'fonte n',[RADIO]:'α γ',[COBALTO]:'γ forte',[CESIO]:'β γ solúvel',
- [CORIO]:'lava nuclear',[PFIS]:'precipitação',[RADONIO]:'gás α',[GRAFITE]:'moderador',[BORO]:'absorve n',[CHUMBO]:'blinda γ',[VIDAM]:'B36/S23'});
+ [CORIO]:'lava nuclear',[PFIS]:'precipitação',[RADONIO]:'gás α',[GRAFITE]:'moderador',[BORO]:'absorve n',[CHUMBO]:'blinda γ',[VIDAM]:'B36/S23',[VIRUS]:'contágio'});
 Object.assign(DESC,{
  [U235]:'urânio altamente enriquecido · ρ 19 050 · físsil: nêutron → fissão (~200 MeV, 2,4 nêutrons) · massa crítica nua ~R6 células; menos com refletor/compressão · funde 1132 °C → cório',
  [PU239]:'plutônio · ρ 19 800 · mais físsil que U-235 (2,9 n/fissão) e emite nêutrons espontâneos · massa crítica ~R4,5 · núcleo de bomba de implosão',
@@ -1140,7 +1163,8 @@ Object.assign(DESC,{
  [GRAFITE]:'carbono puro · modera nêutrons (rápido → térmico) sem absorver · queima a ~750 °C',
  [BORO]:'boro-10 · absorve nêutrons térmicos (barra de controle)',
  [CHUMBO]:'ρ 11 340 · melhor blindagem γ por espessura · funde 327 °C',
- [VIDAM]:'vida mutante (radiação) · regra HighLife B36/S23 (nasce com 3 ou 6 vizinhos)'});
+ [VIDAM]:'vida mutante (radiação) · regra HighLife B36/S23 (nasce com 3 ou 6 vizinhos)',
+ [VIRUS]:'assume o 1º material que toca e contamina vizinhos, que viram vírus; depois tudo vira esse material · não infecta gases, vida nem paredes/bedrock · sem cura'});
 // ================= paleta de materiais (abas + busca) e trilho de ferramentas =================
 const MODES=[
  ['free','Pincel redondo','arrastar para desenhar (B)','<circle cx="12" cy="12" r="7"/>'],
@@ -1491,7 +1515,7 @@ function updReadout(){
 const snapArrs=()=>({mat,shade,life,T,tOld,pp,gd,lat,st,P,chg,ion,mxA,myA,Vf,ionL,rA,bu,dAcc,bod}); // P é trocado com Pn → pegar referência atual
 const UNDO_MAX=20,undoS=[],redoS=[];
 function snapshot(){const o={lid,storm,grav:gravGet(),mech:mechGet()},a=snapArrs();for(const k in a)o[k]=a[k].slice();return o;}
-function restore(sn){tkClear();const a=snapArrs();for(const k in a)a[k].set(sn[k]);
+function restore(sn){tkClear();vAny=1;const a=snapArrs();for(const k in a)a[k].set(sn[k]);
   lid=sn.lid;updLidBtn();setStorm(sn.storm);gravSet(sn.grav);mechSet(sn.mech);IxC.fill(0);IyC.fill(0);coilClear();airReset();radReset();updHist();}
 function pushUndo(){undoS.push(snapshot());if(undoS.length>UNDO_MAX)undoS.shift();redoS.length=0;updHist();}
 function undo(){if(!undoS.length)return;redoS.push(snapshot());restore(undoS.pop());}
@@ -1550,7 +1574,7 @@ function stepOnce(){if(!paused)togglePause();simStep();magStep();}
 document.getElementById('bStep').onclick=stepOnce;
 updRuler();
 // loop
-function simStep(){gravStep();moveStep();flyStep();airStep();mechStep();pressureStep();heatStep();stateStep();explodeStep();lifeStep();radStep();if(storm)weatherStep();tkHide();elecStep();tkShow();}
+function simStep(){gravStep();moveStep();flyStep();airStep();mechStep();pressureStep();heatStep();stateStep();explodeStep();lifeStep();virusStep();radStep();if(storm)weatherStep();tkHide();elecStep();tkShow();}
 let last=performance.now(),fps=60,frameN=0,simMs=0;
 function loop(now){
   const dt=now-last;last=now;fps+=(1000/Math.max(dt,1)-fps)*.05;
