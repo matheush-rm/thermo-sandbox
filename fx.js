@@ -7,29 +7,52 @@ const sameTk=(i,j)=>!(tkN&&tkM[i]!==tkM[j]);
 const movable=j=>{const k=kind[mat[j]];return (k===LIQ||k===POW||k===MOV)&&!bod[j];};
 
 // ---- meteoro ----
-const metW=new Float32Array(256),metArm=new Uint8Array(256),metVx=new Float32Array(256),metVy=new Float32Array(256);let metId=0;
+// Escala: g = 0,04 célula/passo² ⇒ dt ≈ 0,02 s; 1 célula/passo ≈ 5 m/s. A grade só mostra até FLY_MAX (~25 m/s),
+// mas a física usa a velocidade real escolhida (metV): gravidade, arrasto do ar, aquecimento do ar e energia ½mv² no impacto.
+const MET_DT=Math.sqrt(.04*DX/G0),CELL_V=DX/MET_DT,CELL_VOL=DX*DX*DX,RHO_MET=7800;
+const metArm=new Uint8Array(256),metVx=new Float32Array(256),metVy=new Float32Array(256),metM=new Float32Array(256),metR=new Float32Array(256);let metId=0;
 function meteorLaunch(cx,cy){
   if(meteorLaunch.s===strokeId)return; meteorLaunch.s=strokeId; // um por clique
   const r=Math.max(1,Math.min(brush,7)),dir=rnd()<.5?-1:1;
   let sx=cx-(cy-4-r)*.55*dir,sy=4+r;
   sx=Math.max(2+r,Math.min(W-3-r,sx));
-  let vx=cx-sx,vy=cy-sy;const d=Math.hypot(vx,vy)||1;vx=vx/d*FLY_MAX;vy=vy/d*FLY_MAX;
+  let ux=cx-sx,uy=cy-sy;const d=Math.hypot(ux,uy)||1;ux/=d;uy/=d;
   metId=metId>=255?1:metId+1;const id=metId;let n=0;
   for(let dy=-r;dy<=r;dy++)for(let dx=-r;dx<=r;dx++){
     if(dx*dx+dy*dy>r*r+r*.8)continue;
     const x=Math.round(sx)+dx,y=Math.round(sy)+dy;if(x<1||x>W-2||y<1||y>H-2)continue;
     const i=y*W+x;if(kind[mat[i]]!==GAS||tkM[i])continue;
-    setCell(i,METEORO,1500);life[i]=id;pvx[i]=vx;pvy[i]=vy;n++;
+    setCell(i,METEORO,293.15);life[i]=id;n++;
   }
-  metW[id]=.15*n;metArm[id]=n?1:0;metVx[id]=vx;metVy[id]=vy;flyOn=true;fxAny=1; // energia de impacto reduzida à escala: 0,15 kg TNT por célula
+  metVx[id]=ux*metV;metVy[id]=uy*metV;metM[id]=n*RHO_MET*CELL_VOL;metR[id]=Math.sqrt(n/Math.PI)*DX;metArm[id]=n?1:0;flyOn=true;fxAny=1;
 }
-
-function meteorImpact(id,i0){ // vaporiza o meteorito inteiro numa explosão só (sem estilhaços incandescentes sobrando)
-  metArm[id]=0;let n=0;
-  for(let i=W;i<N-W;i++)if(mat[i]===METEORO&&life[i]===id)n++;
-  const w=metW[id]/Math.max(1,n);
-  for(let i=W;i<N-W;i++)if(mat[i]===METEORO&&life[i]===id){pvx[i]=0;pvy[i]=0;life[i]=0;detonate(i,w);}
-  detonate(i0,0);
+function meteorFly(){ // por meteoro armado: gravidade + arrasto (½ρCdAv²) com velocidade real
+  for(let id=1;id<256;id++){if(!metArm[id])continue;
+    let vx=metVx[id],vy=metVy[id];vy+=G0*gm*MET_DT;
+    const v=Math.hypot(vx,vy),a=3*1.2*v*v/(8*RHO_MET*Math.max(metR[id],.05)),f=Math.max(0,1-a*MET_DT/Math.max(v,1e-6));
+    metVx[id]=vx*f;metVy[id]=vy*f;}
+}
+// impacto: E = ½mv². Fração vira onda de choque (cresce com a velocidade; < ~300 m/s só empurra);
+// o resto vira calor no meteoro e no alvo junto ao ponto de contato (água ferve/explode em vapor, areia vira vidro, ferro funde ou vaporiza)
+function meteorImpact(id,i,j){
+  metArm[id]=0;
+  const vx=metVx[id],vy=metVy[id],v=Math.hypot(vx,vy),E=.5*metM[id]*v*v;
+  const fb=v<300?0:Math.min(.5,(v-300)/2000),Eh=E*(1-fb);
+  // calor no meteoro (40%)
+  let n=0;for(let q=W;q<N-W;q++)if(mat[q]===METEORO&&life[q]===id)n++;
+  const dTm=.4*Eh/Math.max(1,n)/(CvA[METEORO]*1e6*CELL_VOL);
+  const s=Math.min(FLY_MAX,v/CELL_V),ux=v?vx/v:0,uy=v?vy/v:1;
+  for(let q=W;q<N-W;q++)if(mat[q]===METEORO&&life[q]===id){life[q]=0;T[q]=Math.min(6000,T[q]+dTm);pvx[q]=ux*s;pvy[q]=uy*s;}
+  // calor no alvo (60%), pesado pela proximidade do ponto de contato
+  const R=Math.ceil(metR[id]/DX)+3,jx=j%W,jy=(j/W)|0;let sw=0;
+  const L=[];
+  for(let dy=-R;dy<=R;dy++)for(let dx=-R;dx<=R;dx++){const x=jx+dx,y=jy+dy;if(x<1||x>W-2||y<1||y>H-2)continue;
+    const c=y*W+x,m=mat[c];if(kind[m]===GAS||m===METEORO||isWall(m)||bod[c])continue;const d2=dx*dx+dy*dy;if(d2>R*R)continue;
+    const w=1/(1+d2);L.push(c,w);sw+=w;}
+  for(let k=0;k<L.length;k+=2){const c=L[k],dT=.6*Eh*L[k+1]/sw/(CvA[mat[c]]*1e6*CELL_VOL);T[c]=Math.min(6000,T[c]+dT);}
+  const Wt=fb*E/4.184e6; // kg de TNT equivalente
+  if(Wt>.02)detonate(i,Wt);
+  flyOn=true;
 }
 // ---- inversor de tempo: anel de quadros do estado local, rebobinado só sob o pincel ----
 const TR_N=40,TR_EVERY=6;
@@ -65,6 +88,7 @@ function timeRewind(cx,cy){
 function fxStep(){
   timeRecord();
   if(!fxAny)return;
+  meteorFly();
   let any=0,nA=0,nB=0;
   for(let y=1;y<H-1;y++)for(let x=1;x<W-1;x++){const i=y*W+x,m=mat[i];
     if(!FXM[m])continue; any=1;
@@ -92,15 +116,15 @@ function fxStep(){
     }
     else if(m===METEORO){ // armado: rastro de fogo e explosão ao bater
       const id=life[i];if(!id||!metArm[id])continue;
-      const vx=metVx[id],vy=metVy[id],s=Math.hypot(vx,vy);
-      pvx[i]=vx;pvy[i]=vy;flyOn=true; // sem arrasto enquanto cai: só para ao bater
-      let hit=false;
+      const vx=metVx[id],vy=metVy[id],v=Math.hypot(vx,vy),s=Math.min(FLY_MAX,v/CELL_V)/Math.max(v,1e-6);
+      pvx[i]=vx*s;pvy[i]=vy*s;flyOn=true; // velocidade real na tela, limitada pela grade
+      let hit=-1;
       for(const j of [i-1,i+1,i-W,i+W]){const mj=mat[j],k=kind[mj]; // chão de verdade: sólido, líquido ou grão apoiado (não poeira no ar)
         if(k===GAS||mj===METEORO)continue;
-        if(k===FIX||k===LIQ||kind[mat[j+W]]!==GAS||isWall(mj)){hit=true;break;}}
-      if(hit){meteorImpact(id,i);continue;}
-      const b=i-Math.round(vx/s)-Math.round(vy/s)*W;
-      if(mat[b]===AR&&rnd()<.2){setCell(b,FOGO,1200);life[b]=4+(rnd()*8|0);}
+        if(k===FIX||k===LIQ||kind[mat[j+W]]!==GAS||isWall(mj)){hit=j;break;}}
+      if(hit>=0){meteorImpact(id,i,hit);continue;}
+      const b=i-Math.round(vx/v)-Math.round(vy/v)*W; // ar comprimido na frente/atrás aquece: T ≈ v²/2cp
+      if(kind[mat[b]]===GAS&&b!==i){const ts=293+v*v/2010;if(ts>T[b])T[b]=ts;if(ts>1300&&mat[b]===AR&&rnd()<.3){setCell(b,FOGO,ts);life[b]=4+(rnd()*8|0);}}
     }
   }
   if(nA&&nB){portal(portA,nA,portB,nB);portal(portB,nB,portA,nA);}

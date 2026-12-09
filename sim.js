@@ -15,6 +15,7 @@ const GRAVT=120; // ferramenta Gravidade (grav.js)
 const TKT=121; // ferramenta Telecinese (tk.js)
 const MECHT=122,JNTT=123; // ferramentas Peça e Junta (mech.js)
 const METT=124,TIMET=125; // Meteoro e Inversor de tempo (fx.js)
+let metV=630; // velocidade do meteoro (m/s)
 const CONT={[GRAVT]:1,[TKT]:1,[HEAT]:1,[COOL]:1,[CHGP]:1,[CHGN]:1,[SPARK]:1,[CYCL]:1,[TIMET]:1}; // ferramentas aplicadas continuamente
 
 // hi/lo: [tipo(1 const,2 ebulição C-C,3 Clapeyron linear), T0(K), Lm(J/mol) ou dT/dP, destino, latente(K eq.), Tcrítica]
@@ -1149,7 +1150,7 @@ const SUB={[ERASE]:'',[BEDROCK]:'indestrutível',[HEAT]:'+Q',[COOL]:'−Q',[RESI
 const NAMES={[ERASE]:'Borracha',[HEAT]:'Aquecer',[COOL]:'Resfriar',[CHGP]:'Carga +',[CHGN]:'Carga −',[FLIP]:'Inverter polo',[SPARK]:'Faísca',[WIND]:'Vento',[CYCL]:'Ciclone'};
 NAMES[GRAVT]='Gravidade';SUB[GRAVT]='massa';
 NAMES[METT]='Meteoro';SUB[METT]='impacto';NAMES[TIMET]='Inversor de tempo';SUB[TIMET]='rebobina';
-DESC[METT]='clique: meteorito de ferro (tamanho = pincel) cai do céu na diagonal até o ponto · explode no impacto (energia cinética), deixa cratera e ferro quente';
+DESC[METT]='clique: meteorito de ferro (tamanho = pincel, velocidade no painel) cai na diagonal até o ponto · impacto libera ½mv²: devagar só empurra; rápido abre cratera, ferve água, funde areia em vidro e derrete ou vaporiza o próprio ferro';
 DESC[TIMET]='segure sobre uma área para rodar o tempo para trás só ali (até ~4 s) · ao soltar a física segue dali';
 Object.assign(SUB,{[GELO9]:'congela água',[CRISTAL]:'cresce em salmoura',[MEMO]:'volta à forma',[PORTA]:'entrada/saída',[PORTB]:'entrada/saída'});
 Object.assign(DESC,{
@@ -1278,6 +1279,7 @@ function bindRange(id,out,fn,fmt){const el=document.getElementById(id),o=documen
   el.oninput=up;up();return el;}
 const brushEl0=bindRange('sBrush','oBrush',v=>brush=v,v=>v*2+1+' px');
 bindRange('sGrav','oGrav',v=>gm=v,v=>v.toFixed(1)+' g');
+bindRange('sMet','oMet',v=>metV=5*Math.pow(1000,v/100),v=>{const m=5*Math.pow(1000,v/100);return m<1000?(m|0)+' m/s':(m/1000).toFixed(1)+' km/s';});
 const heaterEl=bindRange('sHeater','oHeater',v=>heaterT=v+273.15,v=>v+' °C');
 function heaterSet(c){heaterEl.value=c;heaterEl.oninput();}
 bindRange('sPow','oPow',v=>power=v,v=>v+' MJ/m³');
@@ -1563,7 +1565,7 @@ function updHist(){bUndo.disabled=!undoS.length;bRedo.disabled=!redoS.length;}
 bUndo.onclick=undo;bRedo.onclick=redo;updHist();
 
 // ================= salvar / carregar / captura =================
-const SLIDERS=['sBrush','sGrav','sHeater','sPow','sSpeed','sVolt','sChg','sWind'];
+const SLIDERS=['sBrush','sGrav','sMet','sHeater','sPow','sSpeed','sVolt','sChg','sWind'];
 function download(blob,name){const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),2000);}
 const stampName=()=>new Date().toISOString().slice(0,19).replace(/[:T]/g,'-');
 async function saveScene(){
