@@ -1626,7 +1626,7 @@ function stepOnce(){if(!paused)togglePause();simStep();magStep();}
 document.getElementById('bStep').onclick=stepOnce;
 updRuler();
 // loop
-function simStep(){gravStep();moveStep();flyStep();airStep();mechStep();pressureStep();heatStep();stateStep();explodeStep();lifeStep();virusStep();fxStep();radStep();if(storm)weatherStep();tkHide();elecStep();tkShow();}
+function simStep(){gravStep();moveStep();flyStep();airStep();mechStep();pressureStep();heatStep();stateStep();explodeStep();lifeStep();virusStep();if(typeof fxStep==='function')fxStep();radStep();if(storm)weatherStep();tkHide();elecStep();tkShow();}
 let last=performance.now(),fps=60,frameN=0,simMs=0;
 function loop(now){
   const dt=now-last;last=now;fps+=(1000/Math.max(dt,1)-fps)*.05;
