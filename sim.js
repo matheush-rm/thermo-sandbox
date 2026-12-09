@@ -1468,7 +1468,7 @@ function syncBtns(mask){
 }
 stage.addEventListener('pointerdown',e=>{stage.setPointerCapture(e.pointerId);updBrush(e);
   if(e.pointerType==='touch'&&touchDown(e))return;
-  if(e.button===1){e.preventDefault();return;}
+  if(e.button===1){e.preventDefault();if(hoverI>=0&&mat[hoverI]!==AR)selectTool(mat[hoverI]);return;}
   if(e.ctrlKey||e.metaKey){pinI=hoverI;return;}
   shiftKey=e.shiftKey;ptrId=e.pointerId;
   let mask=e.pointerType==='touch'?1:(e.buttons&3);
