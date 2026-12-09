@@ -11,6 +11,7 @@ const crArmA=(i,a)=>(crD[i]+a*43+((crH(i,a)-.5)*16|0))&255; // braço a da semen
 const crArmL=(i,a)=>crSL[i]*(.7+.5*crH(i,a+9))|0;
 const crBrA=(i,s)=>(crD[i]+(s?1:-1)*(43+((crH(i,s+20)-.5)*22|0)))&255; // galho: ±60° ± 15°
 const CR_HW=[3,1,0],CR_BR=6; // comprimento do braço, meia-espessura máx. por nível, passo entre galhos
+const crPass=j=>mat[j]===CRISTAL||crFree(j);
 function crFree(j){const m=mat[j],k=kind[m];return (k===GAS||k===LIQ)&&!isWall(m)&&T[j]<370;}
 function crPut(j,i){const g=kind[mat[j]]===GAS;convert(j,CRISTAL);if(g)gd[j]=0;T[j]+=1;mv[j]=stamp;crS[j]=1;crL[j]=0;crR[j]=0;crSd[j]=0;}
 // força = base: a cada CR_TICK passos rotula os pedaços de cristal (vizinhança 8); pedaço sem semente (recém-pintado,
@@ -46,11 +47,18 @@ function crStep(i,x,y,d,L,k,ox,oy,n){
   if(nx<2||ny<2||nx>=W-2||ny>=H-2)return;
   const j=ny*W+nx;
   if(mat[j]===CRISTAL){if(!crS[j]||crL[j]||crR[j]||crSd[j])return;} // próprio corpo (engrossamento) vira ponta; outra ponta/semente: para
-  else{if(!crFree(j)||!sameTk(i,j))return;crPut(j,i);}
+  else{if(!crFree(j)||!sameTk(i,j))return;
+    if(nx!==x&&ny!==y&&!crPass(ny*W+x)&&!crPass(y*W+nx))return; // não escorrega na diagonal entre dois sólidos
+    crPut(j,i);}
   mv[j]=stamp;crL[j]=L-1;crR[j]=L-1;crD[j]=d;crK[j]=k;crN[j]=m;crOx[j]=ox;crOy[j]=oy;
   const h=Math.min(CR_HW[k],(L/7)|0); // afina até a ponta
-  for(let qy=-h;qy<=h;qy++)for(let qx=-h;qx<=h;qx++){if(qx*qx+qy*qy>h*h+h)continue;
-    const q=j+qy*W+qx;if(q!==j&&crFree(q)&&sameTk(i,q))crPut(q,i);}
+  for(let r=1;r<=h;r++)for(let qy=-r;qy<=r;qy++)for(let qx=-r;qx<=r;qx++){ // anel a anel, de dentro p/ fora
+    if(Math.max(qx<0?-qx:qx,qy<0?-qy:qy)!==r||qx*qx+qy*qy>h*h+h)continue;
+    const q=j+qy*W+qx;if(!crFree(q)||!sameTk(i,q))continue;
+    const sx=Math.sign(qx),sy=Math.sign(qy)*W; // só cresce colado a cristal, sem atravessar sólido
+    if(mat[q-sx-sy]!==CRISTAL)continue;
+    if(sx&&sy&&mat[q-sx]!==CRISTAL&&mat[q-sy]!==CRISTAL)continue;
+    crPut(q,i);}
   if(k<2&&L>6&&L%CR_BR===0){const bl=(L*.5)|0; // galhos simétricos a ±60°
     crBranch(j,nx,ny,crBrA(j,1),bl,k+1);crBranch(j,nx,ny,crBrA(j,0),bl,k+1);}
 }
