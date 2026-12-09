@@ -96,7 +96,7 @@ D[GRAFITE]  ={n:'Grafite (moderador)',kind:FIX,rho:1700,k:120,C:1.2,str:20e6,cru
 D[BORO]     ={n:'Carbeto de boro (absorvedor)',kind:FIX,rho:2520,k:30,C:2.4,str:300e6,crush:ENTULHO,col:[36,42,36],var:6,hi:[1,2763,0,LAVA,150]};
 D[AMBE]     ={n:'Fonte de nêutrons (Am-Be)',kind:FIX,rho:3000,k:5,C:2,col:[196,118,220],var:6};
 D[VIRUS]    ={n:'Vírus',kind:POW,rho:1200,k:.5,C:2,col:[150,236,60],var:60};
-D[VIRUSF]   ={n:'Vírus (em sólido)',kind:FIX,rho:1200,k:.5,C:2,col:[150,236,60],var:60}; // alvo em life[i], tempo em lat[i] (virusStep)
+D[VIRUSF]   ={n:'Vírus (legado)',kind:FIX,rho:1200,k:.5,C:2,col:[150,236,60],var:60}; // alvo em life[i], tempo em lat[i] (virusStep)
 // fx.js: gelo-nove, cristal, nitinol, portais, meteoro
 D[GELO9]    ={n:'Gelo-nove',kind:MOV,rho:917,k:2.2,C:1.93,col:[214,240,255],var:30,hi:[1,318.9,0,AGUA,80],T0:280}; // congela toda água que toca; funde a 45,8 °C
 D[CRISTAL]  ={n:'Cristal de sal',kind:FIX,rho:2160,k:6,C:1.9,str:3e6,crush:SAL,col:[232,186,246],var:50,shock:80}; // cresce em dendritos dentro da salmoura
@@ -545,8 +545,8 @@ function virusStep(){
     for(const j of [i-1,i+1,i-W,i+W]){const mj=mat[j];
       if(!tg&&(mj===VIRUS||mj===VIRUSF)&&life[j]){setCell(i,AR,T[i]);break;} // semente que toca vírus já ativo some
       if(VNO[mj]||vImm[j]||bod[j]||(tkN&&tkM[i]!==tkM[j]))continue;
-      if(!tg){convert(j,kind[mj]===FIX?VIRUSF:VIRUS);life[j]=mj;lat[j]=0;mv[j]=stamp;setCell(i,AR,T[i]);break;} // semente: contamina e some
-      if(rnd()<.35){convert(j,kind[mj]===FIX?VIRUSF:VIRUS);life[j]=tg;lat[j]=0;mv[j]=stamp;}
+      if(!tg){convert(j,VIRUS);life[j]=mj;lat[j]=0;mv[j]=stamp;setCell(i,AR,T[i]);break;} // semente: contamina e some
+      if(rnd()<.35){convert(j,VIRUS);life[j]=tg;lat[j]=0;mv[j]=stamp;}
     }
     if(mat[i]!==VIRUS&&mat[i]!==VIRUSF)continue;
     if(tg&&(lat[i]+=1)>60+rnd()*400){convert(i,tg);vImm[i]=255;}
