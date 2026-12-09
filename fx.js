@@ -1,5 +1,5 @@
 // ================= materiais/ferramentas de caos =================
-// gelo-nove, cristal, nitinol (memória de forma), portais, meteoro, magma; inversor de tempo
+// gelo-nove, cristal, nitinol (memória de forma), portais, meteoro; inversor de tempo
 const G9T=new Uint8Array(NM);for(const m of [AGUA,SALMOURA,VAPOR,NUVEM,GRANIZO,GELO])G9T[m]=1;
 const MEMO_AF=343.15; // nitinol volta à forma acima de ~70 °C
 const portA=new Int32Array(N),portB=new Int32Array(N);
@@ -68,12 +68,6 @@ function fxStep(){
       for(const j of [i-1,i+1,i-W,i+W]){const mj=mat[j];
         if(G9T[mj]&&sameTk(i,j)&&rnd()<.5){const g=kind[mj]===GAS;convert(j,GELO9);if(g)gd[j]=0;if(T[j]>300)T[j]=300;mv[j]=stamp;}}
     }
-    else if(m===TUFO){ // tampão: rompe quando a pressão de um lado (gás/pó/líquido) excede a resistência; estilhaços saem empurrados
-      let dp=0,dj=0;
-      for(const j of [i-1,i+1,i-W,i+W]){if(kind[mat[j]]===FIX||!sameTk(i,j))continue;const q=P[j]-PATM;if(q>dp){dp=q;dj=j;}}
-      if(dp>strA[TUFO]&&rnd()<.3){breakFixed(i,TUFO);const v=Math.min(FLY_MAX,dp/3e5),ux=(i%W)-(dj%W),uy=((i/W)|0)-((dj/W)|0);pvx[i]=ux*v;pvy[i]=uy*v;flyOn=true;
-        if(dp>2*strA[TUFO]||rnd()<.3)detonate(i,.25*dp/1e6);} // descompressão explosiva do gás preso
-    }
     else if(m===CRISTAL){ // dendrito: cresce numa célula de salmoura que só toca um cristal
       if(rnd()<.08){const j=nbOf(i,rnd());
         if(mat[j]===SALMOURA&&T[j]<370&&sameTk(i,j)&&(mat[j-1]===CRISTAL)+(mat[j+1]===CRISTAL)+(mat[j-W]===CRISTAL)+(mat[j+W]===CRISTAL)===1){
@@ -98,17 +92,6 @@ function fxStep(){
       T[i]=Math.max(T[i],1500);
       const b=i-Math.round(vx/s)-Math.round(vy/s)*W;
       if(mat[b]===AR&&rnd()<.6){setCell(b,FOGO,1800);life[b]=10+(rnd()*20|0);}
-    }
-    else if(m===MAGMA){ // desgaseificação: solta vapor (mais em baixa pressão); perto de abertura, jorra
-      const j=nbOf(i,rnd());if(!sameTk(i,j))continue;const mj=mat[j];
-      if(kind[mj]===GAS){
-        const p=P[j]>0?P[j]:PATM;
-        if(p<4e6&&rnd()<.03*Math.min(4,2*PATM/p)){
-          if(mj!==VAPOR)setCell(j,VAPOR,T[i]);else if(T[j]<T[i])T[j]=T[i];
-          gd[j]+=.6;if(rnd()<.25)convert(i,LAVA);
-          if(p<1.6*PATM&&j===i-W&&rnd()<.5){pvy[i]=-(3+rnd()*2);pvx[i]=(rnd()-.5)*.6;flyOn=true;} // fonte de lava na abertura
-        }
-      }
     }
   }
   if(nA&&nB){portal(portA,nA,portB,nB);portal(portB,nB,portA,nA);}

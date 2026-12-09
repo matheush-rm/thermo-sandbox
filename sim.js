@@ -8,7 +8,7 @@ const AR=0,PAREDE=1,AGUA=2,SALMOURA=3,OLEO=4,MERCURIO=5,MEL=6,ALCOOL=7,LAVA=8,N2
   FUMACA=34,FOGO=35,HELIO=36,COBRE=37,COBREF=38,NICROMO=39,IMA=40,LIMALHA=41,FERROFL=42,FONTEP=43,FONTEN=44,
   TERRA=45,NUVEM=46,GRANIZO=47,VIDA=48,C4=49,NITRO=50,HNO3=51,
   U235=52,PU239=53,UNAT=54,CORIO=55,PFIS=56,RADIO=57,RADONIO=58,COBALTO=59,CESIO=60,CHUMBO=61,CHUMBOF=62,GRAFITE=63,BORO=64,AMBE=65,VIDAM=66,NEON=67,BEDROCK=68,ESPO=69,ESPX=70,VMIN=71,ESCORIA=72,VIRUS=73,VIRUSF=74,
-  GELO9=75,CRISTAL=76,MEMO=77,MEMOP=78,PORTA=79,PORTB=80,METEORO=81,MAGMA=82,TUFO=83,NM=84;
+  GELO9=75,CRISTAL=76,MEMO=77,MEMOP=78,PORTA=79,PORTB=80,METEORO=81,NM=82;
 const ERASE=100,HEAT=101,COOL=102,CHGP=103,CHGN=104,FLIP=105,SPARK=106,WIND=107,CYCL=108;
 const isWall=m=>m===PAREDE||m===BEDROCK; // indestrutíveis: nada atravessa; bedrock só sai com a borracha
 const GRAVT=120; // ferramenta Gravidade (grav.js)
@@ -96,7 +96,7 @@ D[BORO]     ={n:'Carbeto de boro (absorvedor)',kind:FIX,rho:2520,k:30,C:2.4,str:
 D[AMBE]     ={n:'Fonte de nêutrons (Am-Be)',kind:FIX,rho:3000,k:5,C:2,col:[196,118,220],var:6};
 D[VIRUS]    ={n:'Vírus',kind:POW,rho:1200,k:.5,C:2,col:[150,236,60],var:60};
 D[VIRUSF]   ={n:'Vírus (em sólido)',kind:FIX,rho:1200,k:.5,C:2,col:[150,236,60],var:60}; // alvo em life[i], tempo em lat[i] (virusStep)
-// fx.js: gelo-nove, cristal, nitinol, portais, meteoro, magma
+// fx.js: gelo-nove, cristal, nitinol, portais, meteoro
 D[GELO9]    ={n:'Gelo-nove',kind:MOV,rho:917,k:2.2,C:1.93,col:[214,240,255],var:30,hi:[1,318.9,0,AGUA,80],T0:280}; // congela toda água que toca; funde a 45,8 °C
 D[CRISTAL]  ={n:'Cristal de sal',kind:FIX,rho:2160,k:6,C:1.9,str:3e6,crush:SAL,col:[232,186,246],var:50,shock:80}; // cresce em dendritos dentro da salmoura
 D[MEMO]     ={n:'Nitinol (memória)',kind:FIX,rho:6450,k:18,C:2.9,str:8e6,crush:MEMOP,col:[170,176,196],var:14,hi:[1,1583,0,ACOF,300]};
@@ -104,8 +104,6 @@ D[MEMOP]    ={n:'Nitinol amassado',kind:POW,rho:6450,k:18,C:2.9,col:[142,146,168
 D[PORTA]    ={n:'Portal laranja',kind:FIX,rho:7850,k:.05,C:3,col:[255,140,30],var:40};
 D[PORTB]    ={n:'Portal azul',kind:FIX,rho:7850,k:.05,C:3,col:[40,150,255],var:40};
 D[METEORO]  ={n:'Meteorito (Fe-Ni)',kind:MOV,rho:7800,k:40,C:3.6,col:[96,84,78],var:26,hi:[1,1728,0,ACOF,250]};
-D[MAGMA]    ={n:'Magma (com gás)',kind:LIQ,rho:2500,k:1.5,C:3.0,beta:1e-4,kap:1e-10,mob:.1,disp:2,col:[255,150,30],var:50,lo:[1,1000,0,BASALTO,130],T0:1450}; // libera vapor; pressão de câmara
-D[TUFO]     ={n:'Tufo vulcânico',kind:FIX,rho:1800,k:.8,C:1.6,str:1.2e6,crush:ENTULHO,col:[150,126,100],var:24};
 D[VIDAM]    ={n:'Vida mutante (B36/S23)',kind:FIX,rho:1050,k:.5,C:3.6,str:400e3,crush:CINZA,col:[206,96,226],var:24,ign:450,fl:20,fsp:.5};
 
 // elétrico: [σ condutividade S/m, εr permissividade relativa, rigidez dielétrica MV/m (0 = não rompe)]
@@ -121,7 +119,7 @@ const EL={
  [C4]:[1e-12,3,15],[NITRO]:[1e-9,19,10],[HNO3]:[50,50,0],
  [U235]:[3.6e6,1,0],[PU239]:[6.7e5,1,0],[UNAT]:[3.6e6,1,0],[CORIO]:[1e5,1,0],[PFIS]:[1e-6,5,3],[RADIO]:[1e-6,6,5],[RADONIO]:[1e-14,1,2.5],
  [COBALTO]:[1.6e7,1,0],[CESIO]:[1e-8,6,10],[CHUMBO]:[4.8e6,1,0],[CHUMBOF]:[1e6,1,0],[GRAFITE]:[1e5,1,0],[BORO]:[1e2,8,0],[AMBE]:[1e-6,5,5],[VIDAM]:[.5,50,0],
- [VMIN]:[1e-6,1,1],[ESCORIA]:[1e-7,6,10],[VIRUS]:[1e-6,5,5],[VIRUSF]:[1e-6,5,5],[GELO9]:[1e-8,3.2,10],[CRISTAL]:[1e-12,6,10],[MEMO]:[1.2e6,1,0],[MEMOP]:[1e4,1,0],[PORTA]:[0,1,0],[PORTB]:[0,1,0],[METEORO]:[1.4e6,1,0],[MAGMA]:[10,10,0],[TUFO]:[1e-6,5,3],[ESPO]:[0,3.5,0],[ESPX]:[0,3.5,0] // esmalte isola; condução só pelos terminais (em.js, bobinas)
+ [VMIN]:[1e-6,1,1],[ESCORIA]:[1e-7,6,10],[VIRUS]:[1e-6,5,5],[VIRUSF]:[1e-6,5,5],[GELO9]:[1e-8,3.2,10],[CRISTAL]:[1e-12,6,10],[MEMO]:[1.2e6,1,0],[MEMOP]:[1e4,1,0],[PORTA]:[0,1,0],[PORTB]:[0,1,0],[METEORO]:[1.4e6,1,0],[ESPO]:[0,3.5,0],[ESPX]:[0,3.5,0] // esmalte isola; condução só pelos terminais (em.js, bobinas)
 };
 // coef. térmico da resistividade (1/K)
 const ALPHA={[COBRE]:.0039,[LATA]:.0039,[ACO]:.005,[NICROMO]:.0004,[MERCURIO]:.0009,[IMA]:.001,[ALUF]:.001,[COBREF]:.001,[ACOF]:.001};
@@ -536,7 +534,7 @@ acidR[ALCOOL]=3;acidR[CONCRETO]=4;acidR[AGUA]=5;acidR[SALMOURA]=5;
 // vírus: toca X primeiro → alvo = X; converte vizinhos (não gás, vida, paredes) em vírus com mesmo alvo; cada vírus vira X depois
 const VNO=new Uint8Array(NM);for(let m=0;m<NM;m++)if(kind[m]===GAS||isWall(m))VNO[m]=1;for(const m of [VIDA,VIDAM,VIRUS,VIRUSF,PORTA,PORTB])VNO[m]=1;
 let vAny=0,fxAny=0;
-const FXM=new Uint8Array(NM);for(const m of [GELO9,CRISTAL,MEMOP,PORTA,PORTB,METEORO,MAGMA,TUFO])FXM[m]=1;
+const FXM=new Uint8Array(NM);for(const m of [GELO9,CRISTAL,MEMOP,PORTA,PORTB,METEORO])FXM[m]=1;
 function virusStep(){
   if(!vAny)return; let any=0;
   for(let y=1;y<H-1;y++)for(let x=1;x<W-1;x++){const i=y*W+x;
@@ -859,14 +857,6 @@ const PRESETS={
     rectM(30,120,70,124,ACO);
     rectM(20,20,180,34,LIMALHA);
   },
-  volcano(){ // vulcão: câmara de magma rica em gás sob montanha de basalto, chaminé tampada por tufo; pressão sobe até romper
-    clearAll();
-    rectM(1,188,198,198,BEDROCK);
-    for(let y=70;y<188;y++){const hw=(y-70)*.78;rectM(Math.round(100-hw),y,Math.round(100+hw),y,BASALTO);}
-    for(let y=140;y<184;y++)for(let x=60;x<140;x++){const u=(x-100)/38,v=(y-162)/21;if(u*u+v*v<=1)setCell(y*W+x,v<-.7?AR:MAGMA,v<-.7?1400:T0A[MAGMA]);}
-    rectM(98,84,102,141,AR,1200); rectM(97,72,103,83,TUFO); // chaminé de gás quente, tampão de tufo no topo
-    rectM(1,183,40,187,AGUA); rectM(160,183,198,187,AGUA); rectM(20,176,24,182,MADEIRA); rectM(176,176,180,182,MADEIRA);
-  },
   blast(){ // explosivos: bunker de concreto com janelas de vidro, C-4 com detonador, nitro, ácido × álcool, areia e isopor
     clearAll();
     rectM(1,170,198,198,AREIA);
@@ -1150,7 +1140,7 @@ const GROUPS=[
  ['Vida',[VIDA,VIDAM,VIRUS]],
  ['Radiação',[U235,PU239,UNAT,AMBE,RADIO,COBALTO,CESIO,GRAFITE,BORO,CHUMBO,PFIS,CORIO,RADONIO]],
  ['Explosivos',[C4,NITRO,HNO3]],
- ['Caos',[GELO9,CRISTAL,MEMO,PORTA,PORTB,MAGMA,TUFO]],
+ ['Caos',[GELO9,CRISTAL,MEMO,PORTA,PORTB]],
  ['Ferramentas',[ERASE,HEAT,COOL,CHGP,CHGN,FLIP,SPARK,WIND,CYCL,GRAVT,TKT,MECHT,JNTT,METT,TIMET]]
 ];
 const SUB={[ERASE]:'',[BEDROCK]:'indestrutível',[HEAT]:'+Q',[COOL]:'−Q',[RESIST]:'aquecedor',[FOGO]:'~1100 °C',[VAPOR]:'gás',[HELIO]:'gás',[NEON]:'brilha',
@@ -1161,23 +1151,19 @@ NAMES[GRAVT]='Gravidade';SUB[GRAVT]='massa';
 NAMES[METT]='Meteoro';SUB[METT]='impacto';NAMES[TIMET]='Inversor de tempo';SUB[TIMET]='rebobina';
 DESC[METT]='clique: meteorito de ferro (tamanho = pincel) cai do céu na diagonal até o ponto · explode no impacto (energia cinética), deixa cratera e ferro quente';
 DESC[TIMET]='segure sobre uma área para rodar o tempo para trás só ali (até ~4 s) · ao soltar a física segue dali';
-Object.assign(SUB,{[GELO9]:'congela água',[CRISTAL]:'cresce em salmoura',[MEMO]:'volta à forma',[PORTA]:'entrada/saída',[PORTB]:'entrada/saída',[MAGMA]:'libera gás',[TUFO]:'σ 1,2 MPa'});
+Object.assign(SUB,{[GELO9]:'congela água',[CRISTAL]:'cresce em salmoura',[MEMO]:'volta à forma',[PORTA]:'entrada/saída',[PORTB]:'entrada/saída'});
 Object.assign(DESC,{
  [GELO9]:'forma de gelo que funde a 45,8 °C e transforma toda água, salmoura, vapor, nuvem e gelo que toca em mais gelo-nove · calor acima de 46 °C derrete',
  [CRISTAL]:'semente: cresce em dendritos dentro da água salgada · frágil (3 MPa) e quebra por choque térmico, vira sal',
  [MEMO]:'liga com memória de forma · explosão amassa em pó, mas cada grão lembra onde estava · aqueça acima de 70 °C e ele volta voando para a forma original',
  [PORTA]:'portal: tudo que encosta (líquido, pó, sólido solto, um pouco de gás) sai por um portal azul, com o mesmo embalo',
- [PORTB]:'portal: tudo que encosta sai por um portal laranja',
- [MAGMA]:'lava rica em gás · libera vapor (mais quanto menor a pressão) e vira lava comum · numa câmara selada a pressão sobe até romper o tufo; aberta, jorra',
- [TUFO]:'rocha vulcânica porosa e fraca (1,2 MPa) · bom tampão de chaminé'});
+ [PORTB]:'portal: tudo que encosta sai por um portal laranja'});
 {const dot=(c,e)=>'<svg viewBox="0 0 32 32"><circle cx="16" cy="16" r="10" fill="'+c+'" stroke="'+e+'" stroke-width="2"/></svg>';
  Object.assign(IC,{[GELO9]:'<svg viewBox="0 0 32 32"><path d="M16 4v24M5.6 10l20.8 12M5.6 22l20.8-12" stroke="#d6f0ff" stroke-width="2.4" stroke-linecap="round"/><text x="16" y="20" text-anchor="middle" font-size="9" font-family="monospace" font-weight="700" fill="#3a7dbf">9</text></svg>',
   [CRISTAL]:'<svg viewBox="0 0 32 32"><path d="M16 3l5 8-5 18-5-18z" fill="#e8baf6" stroke="#fff" stroke-width="1.2"/><path d="M8 12l3 4-2 9-4-8zM24 12l-3 4 2 9 4-8z" fill="#c890e0"/></svg>',
   [MEMO]:'<svg viewBox="0 0 32 32"><path d="M5 22c4-10 8 4 11-6s7 6 11-4" stroke="#aab0c4" stroke-width="3" fill="none" stroke-linecap="round"/><path d="M5 26h22" stroke="#ff9a4a" stroke-width="1.6" stroke-dasharray="2 2"/></svg>',
   [PORTA]:'<svg viewBox="0 0 32 32"><ellipse cx="16" cy="16" rx="8" ry="12" fill="#1a0e04" stroke="#ff8c1e" stroke-width="3"/></svg>',
   [PORTB]:'<svg viewBox="0 0 32 32"><ellipse cx="16" cy="16" rx="8" ry="12" fill="#04101a" stroke="#2896ff" stroke-width="3"/></svg>',
-  [MAGMA]:'<svg viewBox="0 0 32 32"><path d="M4 28L13 8h6l9 20z" fill="#3a3030"/><path d="M13 8c1 4 5 4 6 0M14 12l-3 8M18 12l3 9" stroke="#ff9620" stroke-width="2" fill="none"/><circle cx="12" cy="5" r="2" fill="#bbb"/><circle cx="19" cy="3.5" r="2.5" fill="#999"/></svg>',
-  [TUFO]:dot('#967e64','#c8b090'),
   [METT]:'<svg viewBox="0 0 32 32"><path d="M4 4l14 14" stroke="#ff8a2a" stroke-width="4" stroke-linecap="round" opacity=".6"/><circle cx="20" cy="20" r="6" fill="#60544e" stroke="#ffb060" stroke-width="1.6"/></svg>',
   [TIMET]:'<svg viewBox="0 0 32 32"><circle cx="16" cy="16" r="11" fill="none" stroke="#9fd4ff" stroke-width="2"/><path d="M16 9v7l-5 3" stroke="#e6eaf2" stroke-width="2" fill="none" stroke-linecap="round"/><path d="M4 9l1 5 5-1" stroke="#9fd4ff" stroke-width="2" fill="none" stroke-linecap="round"/></svg>'});}
 NAMES[TKT]='Telecinese';SUB[TKT]='campo';
