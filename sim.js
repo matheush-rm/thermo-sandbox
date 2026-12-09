@@ -542,7 +542,9 @@ function virusStep(){
     if(vImm[i])vImm[i]--;
     if(mat[i]!==VIRUS&&mat[i]!==VIRUSF)continue; any=1; if(mv[i]===stamp)continue; // recém-infectado espera o próximo passo
     let tg=life[i];
-    for(const j of [i-1,i+1,i-W,i+W]){const mj=mat[j];
+    let b=i+W;while(b<N-W&&(mat[b]===VIRUS||mat[b]===VIRUSF))b+=W; // desce pela pilha de vírus até o que a sustenta
+    const fall=pvx[i]||pvy[i]||kind[mat[b]]===GAS; // em queda livre: só cai, não contamina
+    if(!fall)for(const j of [i-1,i+1,i-W,i+W]){const mj=mat[j];
       if(!tg&&(mj===VIRUS||mj===VIRUSF)&&life[j]){setCell(i,AR,T[i]);break;} // semente que toca vírus já ativo some
       if(VNO[mj]||vImm[j]||bod[j]||(tkN&&tkM[i]!==tkM[j]))continue;
       if(!tg){convert(j,VIRUS);life[j]=mj;lat[j]=0;mv[j]=stamp;setCell(i,AR,T[i]);break;} // semente: contamina e some
