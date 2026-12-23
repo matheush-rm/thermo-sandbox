@@ -179,16 +179,28 @@ function aggCorrect(){
   }
 }
 // ---------- SOR vermelho-preto ----------
+// Frente de onda: a meia-varredura t roda na linha y logo depois da t−1 na linha y+1. Mesmo resultado das varreduras
+// separadas, mas ~2n linhas ficam no cache em vez de reler a grade inteira da memória a cada varredura.
+const SOR_W=1.85,sId=new Float64Array(N); // ω/diagonal; 0 = potencial fixo (fonte, corpo flutuante) ou terminal de bobina
+function sorRow(y,c){
+  const e=y*W+W-1;
+  for(let i=y*W+1+((y+c)&1);i<e;i+=2){const q=sId[i];if(q===0)continue;const v=Vf[i];
+    Vf[i]=v+q*(chg[i]+aR[i-1]*Vf[i-1]+aR[i]*Vf[i+1]+aD[i-W]*Vf[i-W]+aD[i]*Vf[i+W]-dg[i]*v);}
+}
+function sorCoil(){ // terminais: ligação extra com o outro lado da bobina
+  for(const i of coilReps){if(fixV[i]||flt[i])continue;const p=xp[i];
+    const v=(chg[i]+aR[i-1]*Vf[i-1]+aR[i]*Vf[i+1]+aD[i-W]*Vf[i-W]+aD[i]*Vf[i+W]+(p>=0?xa[i]*Vf[p]:0))/dg[i];Vf[i]+=SOR_W*(v-Vf[i]);}
+}
+function sorRun(n){
+  if(coilReps.length){for(let k=0;k<n;k++){for(let c=0;c<2;c++)for(let y=1;y<H-1;y++)sorRow(y,c);sorCoil();}return;}
+  const S=2*n;
+  for(let s=1;s<H-2+S;s++){const t1=Math.min(S-1,s-1);for(let t=Math.max(0,s-H+2);t<=t1;t++)sorRow(s-t,t&1);}
+}
 function sor(n){
-  const w=1.85;
-  for(let it=0;it<n;it++){
-    for(let c=0;c<2;c++){
-      for(let y=1;y<H-1;y++){const row=y*W;
-        for(let x=1+((y+c)&1);x<W-1;x+=2){const i=row+x;if(fixV[i]||flt[i])continue;
-          const p=xp[i],v=(chg[i]+aR[i-1]*Vf[i-1]+aR[i]*Vf[i+1]+aD[i-W]*Vf[i-W]+aD[i]*Vf[i+W]+(p>=0?xa[i]*Vf[p]:0))/dg[i];
-          Vf[i]+=w*(v-Vf[i]);}}}
-    if(it===(n>>1)||it===n-1) aggCorrect();
-  }
+  for(let y=1;y<H-1;y++)for(let i=y*W+1,e=y*W+W-1;i<e;i++)sId[i]=fixV[i]||flt[i]||xp[i]>=0?0:SOR_W/dg[i];
+  const a=(n>>1)+1; // aggCorrect no meio e no fim
+  if(a<n){sorRun(a);aggCorrect();sorRun(n-a);}else sorRun(n);
+  aggCorrect();
 }
 // ---------- PCG deflacionado nas células condutoras (Jacobi + deflação por corpo condutor) ----------
 // resolve com precisão a rede condutora (fios longos, contraste cobre/nicromo/eletrólito) mantendo o ar fixo;
@@ -381,7 +393,7 @@ function elecStep(){
 // =====================================================================
 //  MAGNETISMO (placa fina de espessura h, grade grossa 100×100, FFT 256²)
 // =====================================================================
-const SH=2,CF=1<<SH,CW=W>>SH,CH=H>>SH,CN=CW*CH,HC=CF*DX,FB=7,FN=1<<FB,FS=FN*FN,SOFT2=(.5*HC)*(.5*HC);
+const SH=2,CF=1<<SH,CW=W>>SH,CH=H>>SH,CN=CW*CH,HC=CF*DX,FB=Math.max(7,Math.ceil(Math.log2(2*CW))),FN=1<<FB,FS=FN*FN,SOFT2=(.5*HC)*(.5*HC);
 const Bx=new Float32Array(CN),By=new Float32Array(CN),Bz=new Float32Array(CN),Bm=new Float32Array(CN),gBx=new Float32Array(CN),gBy=new Float32Array(CN);
 const tmx=new Float32Array(CN),tmy=new Float32Array(CN),tmz=new Float32Array(CN),
   pmx=new Float32Array(CN),pmy=new Float32Array(CN),cxs=new Float32Array(CN),cys=new Float32Array(CN),jzs=new Float32Array(CN),magC=new Uint8Array(CN);
