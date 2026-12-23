@@ -1,6 +1,6 @@
 'use strict';
 // ================= constantes físicas =================
-const W=200,H=200,N=W*H,DX=0.1,PATM=101325,RG=8.314,G0=9.81,STEAM_MASS=0.05,HS=0.07,FIRE_Q=0.5;
+const GRID=Math.max(100,Math.min(600,+new URLSearchParams(location.search).get('n')||200)),W=GRID,H=GRID,N=W*H,DX=0.1,PATM=101325,RG=8.314,G0=9.81,STEAM_MASS=0.05,HS=0.07,FIRE_Q=0.5;
 const GAS=1,LIQ=2,POW=3,MOV=4,FIX=5;
 const AR=0,PAREDE=1,AGUA=2,SALMOURA=3,OLEO=4,MERCURIO=5,MEL=6,ALCOOL=7,LAVA=8,N2L=9,ALUF=10,ACOF=11,
   ACO=12,CONCRETO=13,VIDRO=14,LATA=15,BASALTO=16,RESIST=17,MADEIRA=18,MADEIRAE=19,ISOPOR=20,ISOPORC=21,
@@ -910,7 +910,7 @@ const PRESETS={
 
 // ================= renderização =================
 const cv=document.getElementById('cv'),ctx=cv.getContext('2d',{alpha:false});
-const img=ctx.createImageData(W,H),u32=new Uint32Array(img.data.buffer);
+cv.width=W;cv.height=H;const img=ctx.createImageData(W,H),u32=new Uint32Array(img.data.buffer);
 const pack=(r,g,b)=>(255<<24)|(b<<16)|(g<<8)|r;
 const BG=D[AR].col;
 const pal=new Uint32Array(NM*8);
@@ -1609,9 +1609,17 @@ function toast(msg,err){toastEl.textContent=msg;toastEl.className='toast show'+(
 function stepOnce(){if(!paused)togglePause();simStep();magStep();}
 document.getElementById('bStep').onclick=stepOnce;
 updRuler();
+{const gl=document.getElementById('gridLbl');if(gl)gl.textContent=(W*DX).toFixed(0)+' m · '+W+'×'+H+' células';}
 // loop
-function simStep(){gravStep();moveStep();flyStep();airStep();mechStep();pressureStep();heatStep();stateStep();explodeStep();lifeStep();virusStep();if(typeof fxStep==='function')fxStep();radStep();if(storm)weatherStep();tkHide();elecStep();tkShow();}
-let last=performance.now(),fps=60,frameN=0,simMs=0;
+// ar + pressão (~60% do custo) a cada 2 passos quando o ar está calmo; qualquer agitação volta a todo passo por ≥30 passos.
+// Pulam juntos: tOld (renovado na pressão) acumula o calor dos 2 passos para a fonte térmica do ar; aInj acumula até rodar.
+let fieldSkip=0,fieldHot=0,fieldEvery=false;
+function fieldDue(){
+  if(fieldEvery||avMax>.04||detN||tkN||bodies.length||windS||storm||gAny) fieldHot=30; else if(fieldHot) fieldHot--;
+  if(fieldHot) return true; fieldSkip^=1; return fieldSkip===0;
+}
+function simStep(){const fd=fieldDue();gravStep();moveStep();flyStep();if(fd)airStep();mechStep();if(fd)pressureStep();heatStep();stateStep();explodeStep();lifeStep();virusStep();if(typeof fxStep==='function')fxStep();radStep();if(storm)weatherStep();tkHide();elecStep();tkShow();}
+const SIM_BUDGET=14;let last=performance.now(),fps=60,frameN=0,simMs=0;
 function loop(now){
   const dt=now-last;last=now;fps+=(1000/Math.max(dt,1)-fps)*.05;
   const t0=performance.now();
@@ -1622,7 +1630,7 @@ function loop(now){
       if((drawBtns&1)&&(isFree()||tool===MECHT)) paintAt(curX,curY,tool);
       if((drawBtns&2)&&(isFree()||tool2===MECHT)) paintAt(curX,curY,tool2);
     }
-    stepAcc+=steps;while(stepAcc>=1){stepAcc--;simStep();}
+    stepAcc+=steps;while(stepAcc>=1){stepAcc--;simStep();if(performance.now()-t0>SIM_BUDGET){stepAcc=0;break;}} // orçamento: sim fica lenta em vez de travar a tela
   }else if(drawBtns&&curX>=0&&isFree()){
     if((drawBtns&1)&&CONT[tool]) paintAt(curX,curY,tool);
     if((drawBtns&2)&&CONT[tool2]) paintAt(curX,curY,tool2);
