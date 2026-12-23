@@ -1,6 +1,6 @@
 'use strict';
 // ================= constantes físicas =================
-const GRID=Math.max(100,Math.min(600,+new URLSearchParams(location.search).get('n')||200)),W=GRID,H=GRID,N=W*H,DX=0.1,PATM=101325,RG=8.314,G0=9.81,STEAM_MASS=0.05,HS=0.07,FIRE_Q=0.5;
+const GRID=Math.round(Math.max(100,Math.min(600,+new URLSearchParams(location.search).get('n')||200))/8)*8,W=GRID,H=GRID,N=W*H,DX=0.1,PATM=101325,RG=8.314,G0=9.81,STEAM_MASS=0.05,HS=0.07,FIRE_Q=0.5; // múltiplo de 8: grades grossas do ar (2×) e magnética (4×/8×)
 const GAS=1,LIQ=2,POW=3,MOV=4,FIX=5;
 const AR=0,PAREDE=1,AGUA=2,SALMOURA=3,OLEO=4,MERCURIO=5,MEL=6,ALCOOL=7,LAVA=8,N2L=9,ALUF=10,ACOF=11,
   ACO=12,CONCRETO=13,VIDRO=14,LATA=15,BASALTO=16,RESIST=17,MADEIRA=18,MADEIRAE=19,ISOPOR=20,ISOPORC=21,

@@ -391,9 +391,9 @@ function elecStep(){
 }
 
 // =====================================================================
-//  MAGNETISMO (placa fina de espessura h, grade grossa 100×100, FFT 256²)
+//  MAGNETISMO (placa fina de espessura h; grade grossa 4×, ou 8× acima de n=256; FFT ≥ 2× a grade grossa)
 // =====================================================================
-const SH=2,CF=1<<SH,CW=W>>SH,CH=H>>SH,CN=CW*CH,HC=CF*DX,FB=Math.max(7,Math.ceil(Math.log2(2*CW))),FN=1<<FB,FS=FN*FN,SOFT2=(.5*HC)*(.5*HC);
+const SH=W>256?3:2,CF=1<<SH,CW=W>>SH,CH=H>>SH,CN=CW*CH,HC=CF*DX,FB=Math.max(7,Math.ceil(Math.log2(2*CW))),FN=1<<FB,FS=FN*FN,SOFT2=(.5*HC)*(.5*HC);
 const Bx=new Float32Array(CN),By=new Float32Array(CN),Bz=new Float32Array(CN),Bm=new Float32Array(CN),gBx=new Float32Array(CN),gBy=new Float32Array(CN);
 const tmx=new Float32Array(CN),tmy=new Float32Array(CN),tmz=new Float32Array(CN),
   pmx=new Float32Array(CN),pmy=new Float32Array(CN),cxs=new Float32Array(CN),cys=new Float32Array(CN),jzs=new Float32Array(CN),magC=new Uint8Array(CN);
