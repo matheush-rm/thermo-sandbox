@@ -8,7 +8,7 @@
 // ⚠️ Assumido: velocidade do som reduzida (C_AIR células grossas/passo) para caber na escala de tempo do jogo.
 const AC=2,AW=W/AC,AH=H/AC,AN=AW*AH,C_AIR=.3,KP=1.4*PATM,KV=C_AIR*C_AIR/KP,RHO_AIR=PATM*.029/(RG*293.15);
 const AP_MAX=20*PATM,AP_MIN=-.9*PATM,THERM=.15,VAP_SRC=.25*PATM/(AC*AC),BUOY=.003,BLAST_KG=.6*PATM,PGK=.016; // PGK: empurrão −∇p/ρ em grãos/líquidos (células finas/passo por Pa/célula grossa·kg/m³)
-const GX_AIR=.4/1.4,AF=new Uint16Array(N); for(let i=0;i<N;i++) AF[i]=(((i/W)|0)>>1)*AW+((i%W)>>1);
+const GX_AIR=.4/1.4,AF=new (AN>65536?Uint32Array:Uint16Array)(N); /* célula → célula do ar; 16 bits só até 512² */ for(let i=0;i<N;i++) AF[i]=(((i/W)|0)>>1)*AW+((i%W)>>1);
 const ap=new Float32Array(AN),avx=new Float32Array(AN),avy=new Float32Array(AN),tvx=new Float32Array(AN),tvy=new Float32Array(AN),
   aInj=new Float32Array(AN),aQ=new Float32Array(AN),aRho=new Float32Array(AN),aKv=new Float32Array(AN),aCmp=new Float32Array(AN),
   ucx=new Float32Array(AN),ucy=new Float32Array(AN),agx=new Float32Array(AN),agy=new Float32Array(AN),apS=new Float32Array(AN),aBg=new Float32Array(AN);
