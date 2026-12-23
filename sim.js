@@ -1566,7 +1566,7 @@ function download(blob,name){const a=document.createElement('a');a.href=URL.crea
 const stampName=()=>new Date().toISOString().slice(0,19).replace(/[:T]/g,'-');
 async function saveScene(){
   const a=snapArrs(),meta=[],bufs=[];
-  for(const k in a){meta.push([k,a[k].constructor.name,a[k].length]);bufs.push(a[k]);}
+  for(const k in a){meta.push([k,a[k].constructor.name,a[k].length]);bufs.push(a[k].slice());} // cópia: Blob não aceita views de SharedArrayBuffer
   const set={};for(const id of SLIDERS)set[id]=+document.getElementById(id).value;
   const hdr=new TextEncoder().encode(JSON.stringify({app:'camara',v:1,W,H,lid,storm,magDir,view,set,meta,air:airOn,blast:blastOn,grav:gravGet(),mech:mechGet()}));
   const raw=new Blob([new Uint32Array([hdr.length]),hdr,...bufs]);
@@ -1580,6 +1580,7 @@ async function loadScene(file){
     const hl=new Uint32Array(buf.slice(0,4))[0],h=JSON.parse(new TextDecoder().decode(buf.slice(4,4+hl)));
     if(h.app!=='camara'||h.W!==W||h.H!==H)throw new Error('arquivo incompatível');
     const a=snapArrs();let off=4+hl;const TY={Uint8Array,Int16Array,Float32Array,Float64Array};
+    if(self.simLock)simLock(); // worker: espera o passo em andamento antes de escrever na grade
     pushUndo();tkClear();
     for(const [k,ty,len] of h.meta){const C=TY[ty],nb=len*C.BYTES_PER_ELEMENT;if(!a[k]||len!==N)throw new Error('campo '+k);
       a[k].set(new C(buf.slice(off,off+nb)));off+=nb;}
@@ -1618,11 +1619,11 @@ function fieldDue(){
   if(fieldEvery||avMax>.04||detN||tkN||bodies.length||windS||storm||gAny) fieldHot=30; else if(fieldHot) fieldHot--;
   if(fieldHot) return true; fieldSkip^=1; return fieldSkip===0;
 }
-function simStep(){const fd=fieldDue();gravStep();moveStep();flyStep();if(fd)airStep();mechStep();if(fd)pressureStep();heatStep();stateStep();explodeStep();lifeStep();virusStep();if(typeof fxStep==='function')fxStep();radStep();if(storm)weatherStep();tkHide();elecStep();tkShow();}
+let simN=0;
+function simStep(){simN++;const fd=fieldDue();gravStep();moveStep();flyStep();if(fd)airStep();mechStep();if(fd)pressureStep();heatStep();stateStep();explodeStep();lifeStep();virusStep();if(typeof fxStep==='function')fxStep();radStep();if(storm)weatherStep();tkHide();elecStep();tkShow();}
 const SIM_BUDGET=14;let last=performance.now(),fps=60,frameN=0,simMs=0;
-function loop(now){
-  const dt=now-last;last=now;fps+=(1000/Math.max(dt,1)-fps)*.05;
-  const t0=performance.now();
+// parte de simulação do frame: roda aqui (modo único) ou no worker (wk.js) quando a página está isolada
+function simFrame(t0,budget,hold,mul){
   const hasTk=(drawBtns&1)&&tool===TKT||(drawBtns&2)&&tool2===TKT;
   if(tkN&&hasTk) tkPull(curX,curY); // conteúdo puxado para o cursor (também pausado e fora da tela)
   if(!paused){
@@ -1630,13 +1631,18 @@ function loop(now){
       if((drawBtns&1)&&(isFree()||tool===MECHT)) paintAt(curX,curY,tool);
       if((drawBtns&2)&&(isFree()||tool2===MECHT)) paintAt(curX,curY,tool2);
     }
-    stepAcc+=steps;while(stepAcc>=1){stepAcc--;simStep();if(performance.now()-t0>SIM_BUDGET){stepAcc=0;break;}} // orçamento: sim fica lenta em vez de travar a tela
+    stepAcc+=steps*(mul||1);while(stepAcc>=1){stepAcc--;simStep();if(performance.now()-t0>budget||(hold&&hold())){stepAcc=0;break;}} // orçamento: sim fica lenta em vez de travar a tela
   }else if(drawBtns&&curX>=0&&isFree()){
     if((drawBtns&1)&&CONT[tool]) paintAt(curX,curY,tool);
     if((drawBtns&2)&&CONT[tool2]) paintAt(curX,curY,tool2);
   }
   if((frameN&3)===0) magStep();
-  const t1=performance.now();simMs+=(t1-t0-simMs)*.1;
+}
+function loop(now){
+  const dt=now-last;last=now;fps+=(1000/Math.max(dt,1)-fps)*.05;
+  const t0=performance.now();
+  if(typeof wkOn!=='undefined'&&wkOn) wkTick(); else if(!(typeof wkLoading!=='undefined'&&wkLoading)) simFrame(t0,SIM_BUDGET);
+  if(!(typeof wkOn!=='undefined'&&wkOn)){const t1=performance.now();simMs+=(t1-t0-simMs)*.1;}
   render(); drawOverlay(frameN); drawLoupe();
   if((frameN++&7)===0){
     updReadout();
