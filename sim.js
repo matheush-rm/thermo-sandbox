@@ -1,6 +1,6 @@
 'use strict';
 // ================= constantes físicas =================
-const GRID=Math.round(Math.max(100,Math.min(600,+new URLSearchParams(location.search).get('n')||200))/8)*8,W=GRID,H=GRID,N=W*H,DX=0.1,PATM=101325,RG=8.314,G0=9.81,STEAM_MASS=0.05,HS=0.07,FIRE_Q=0.5; // múltiplo de 8: grades grossas do ar (2×) e magnética (4×/8×)
+const GRID=Math.round(Math.max(100,Math.min(600,+new URLSearchParams(location.search).get('n')||400))/8)*8,W=GRID,H=GRID,N=W*H,DX=0.1,PATM=101325,RG=8.314,G0=9.81,STEAM_MASS=0.05,HS=0.07,FIRE_Q=0.5; // múltiplo de 8: grades grossas do ar (2×) e magnética (4×/8×)
 const GAS=1,LIQ=2,POW=3,MOV=4,FIX=5;
 const AR=0,PAREDE=1,AGUA=2,SALMOURA=3,OLEO=4,MERCURIO=5,MEL=6,ALCOOL=7,LAVA=8,N2L=9,ALUF=10,ACOF=11,
   ACO=12,CONCRETO=13,VIDRO=14,LATA=15,BASALTO=16,RESIST=17,MADEIRA=18,MADEIRAE=19,ISOPOR=20,ISOPORC=21,
@@ -213,6 +213,7 @@ function tb(T0,Lm,cap,p){ // Clausius–Clapeyron
 }
 
 function setCell(i,m,t){
+  blkAir[BL[i]]=0;
   mat[i]=m;T[i]=t;tOld[i]=t;lat[i]=0;life[i]=0;vImm[i]=0;crS[i]=0;crL[i]=0;homeA[i]=m===MEMO?i:-1;shade[i]=(rnd()*8)|0;st[i]=0;chg[i]=0;ion[i]=0;mxA[i]=0;myA[i]=0;pvx[i]=0;pvy[i]=0;
   const p=P[i]>0?P[i]:PATM; pp[i]=p;
   gd[i]=kind[m]===GAS?p*molar[m]/(RG*t):0;
@@ -241,6 +242,7 @@ function convert(i,to){
 // a borda da telecinese é parede: nada troca de lado (tk.js move o campo com swapRaw)
 function swap(i,j){if((tkN&&tkM[i]!==tkM[j])||bod[i]||bod[j])return;swapRaw(i,j);} // peça rígida (mech.js) só se move inteira
 function swapRaw(i,j){
+  blkMv[BL[i]]=0;blkMv[BL[j]]=0;
   let t=mat[i];mat[i]=mat[j];mat[j]=t;
   t=shade[i];shade[i]=shade[j];shade[j]=t;
   t=life[i];life[i]=life[j];life[j]=t;
@@ -259,15 +261,59 @@ function swapRaw(i,j){
 }
 function copyFrom(i,j){mat[i]=mat[j];T[i]=T[j];tOld[i]=tOld[j];pp[i]=pp[j];gd[i]=gd[j];lat[i]=0;life[i]=0;chg[i]=0;}
 
+// ================= blocos dormindo =================
+// Blocos 16×16 classificados pelo conteúdo no início de cada passo (nada precisa "acordar" bloco ao mexer na grade):
+//  blkIn: só ar/parede → sem mudança de estado nem radiação própria
+//  blkQ:  blkIn + borda de 1 célula, com T uniforme → movimento e condução não fariam nada (mesmos limiares de moveStep/xfer)
+//  blkS:  bloco que moveStep pula neste passo: blkQ, ou sem trocas por perto há ≥ BLK_REST passos (aí roda 1 a cada 4)
+const BSH=4,BSZ=1<<BSH,BW=Math.ceil(W/BSZ),BH=Math.ceil(H/BSZ),BN=BW*BH,BLK_REST=16;
+const BL=new Uint16Array(N);for(let i=0;i<N;i++)BL[i]=((i/W|0)>>BSH)*BW+((i%W)>>BSH);
+const blkIn=new Uint8Array(BN),blkQ=new Uint8Array(BN),blkS=new Uint8Array(BN),blkMv=new Uint8Array(BN); // blkMv: passos desde a última troca
+const blkAir=new Uint8Array(BN); // air.js: agregação do ar guardada vale (setCell invalida)
+let blkAwake=BN; // blocos com matéria que se moveu há pouco
+function blkInert(x0,y0,x1,y1){for(let y=y0;y<=y1;y++)for(let i=y*W+x0,e=y*W+x1;i<=e;i++){const m=mat[i];if(m!==AR&&m!==PAREDE)return false;}return true;}
+const K_BLS=parKernel((lo,hi,ci)=>{
+  let aw=0;
+  for(let by=lo,b=lo*BW;by<hi;by++)for(let bx=0;bx<BW;bx++,b++){
+    const x0=bx<<BSH,y0=by<<BSH,x1=Math.min(W-1,x0+BSZ-1),y1=Math.min(H-1,y0+BSZ-1);
+    let q=0;const inert=blkInert(x0,y0,x1,y1)?1:0;
+    if(inert){
+      const xa=x0?x0-1:0,ya=y0?y0-1:0,xb=x1<W-1?x1+1:x1,yb=y1<H-1?y1+1:y1;
+      if(blkInert(xa,ya,xb,ya)&&blkInert(xa,yb,xb,yb)&&blkInert(xa,ya,xa,yb)&&blkInert(xb,ya,xb,yb)){
+        let lo=1e9,hi=-1e9,wall=false;
+        for(let y=ya;y<=yb;y++)for(let i=y*W+xa,e=y*W+xb;i<=e;i++){const t=T[i];if(t<lo)lo=t;if(t>hi)hi=t;if(mat[i]!==AR)wall=true;}
+        q=hi-lo<(wall?.02:.3)?1:0;
+      }
+    }
+    blkIn[b]=inert;blkQ[b]=q;if(blkMv[b]<255)blkMv[b]++;
+    if(!inert&&blkMv[b]<BLK_REST)aw++;
+  }
+  PRES[ci*8]=aw;
+});
+function blkScan(){
+  par(K_BLS,BH);blkAwake=parSum(0);
+  for(let by=0,b=0;by<BH;by++)for(let bx=0;bx<BW;bx++,b++){
+    let s=blkQ[b]&&!gAny?1:0;
+    if(!s&&((simN+b)&3)){s=1;
+      for(let dy=-1;dy<=1&&s;dy++)for(let dx=-1;dx<=1;dx++){const x=bx+dx,y=by+dy;if(x>=0&&y>=0&&x<BW&&y<BH&&blkMv[y*BW+x]<BLK_REST){s=0;break;}}}
+    blkS[b]=s;
+  }
+}
+
 // ================= movimento (empuxo, gravidade, viscosidade) =================
+// densidade de cada célula no início do passo: vale para toda célula ainda não movida (as movidas têm mv=stamp e são puladas)
+const dnA=new Float64Array(N);
+const K_DN=parKernel((lo,hi)=>{for(let i=lo*W;i<hi*W;i++){const m=mat[i];if(kind[m]!==FIX)dnA[i]=m===AR?gd[i]:densOf(i);}});
 function moveStep(){
   stamp=stamp>=255?1:stamp+1;
   const gOn=gm>0.02,gf=gm<1?gm:1;
   const ext=elecLive||magLive;
+  par(K_DN,H);
   for(let y=H-2;y>=0;y--){
     const row=y*W,ltr=rnd()<.5;
     for(let xx=1;xx<W-1;xx++){
       const x=ltr?xx:W-1-xx,i=row+x;
+      if(blkS[BL[i]]){xx+=ltr?BSZ-1-(x&(BSZ-1)):x&(BSZ-1);continue;}
       if(mv[i]===stamp||bod[i]||pvx[i]||pvy[i]) continue; // célula de peça rígida (mechStep) ou em voo balístico (flyStep)
       if(gLoc[i]&&gravMove(i,x,y)) continue; // gravidade local (grav.js)
       const m=mat[i],k=kind[m];
@@ -284,9 +330,9 @@ function moveStep(){
       // forças elétrica (qE) e magnética (M·∇|B|)
       if(ext&&k!==GAS&&(mgMov[m]||chg[i]>1e-11||chg[i]<-1e-11)&&extMove(i,m,k,x,y)) continue;
       if(m===GRANIZO&&storm&&y<CBASE&&rnd()<.8) continue; // corrente ascendente sustenta o graupel
-      const ri=densOf(i);
+      const ri=dnA[i];
       if(gOn&&mv[j]!==stamp&&(kj===GAS||kj===LIQ||((kj===POW||kj===MOV)&&(k===LIQ||k===GAS)))){
-        const rj=densOf(j);
+        const rj=dnA[j];
         if(ri>rj){
           let p=(ri-rj)/ri*40; if(p>1)p=1;
           if(k===LIQ)p*=mobOf(i,m); if(kj===LIQ)p*=mobOf(j,mj);
@@ -318,7 +364,7 @@ function moveStep(){
           const dd=s?-d:d,jd=j+dd,md=mat[jd],kd=kind[md];
           if(mv[jd]===stamp||(kd!==GAS&&kd!==LIQ)) continue;
           if(kind[mj]===FIX&&kind[mat[i+dd]]===FIX) continue; // não vaza por quinas
-          if(ri<=densOf(jd)) continue;
+          if(ri<=dnA[jd]) continue;
           let p=k===POW?.65:mobOf(i,m); if(kd===LIQ)p*=mobOf(jd,md);
           if(rnd()<p){swap(i,jd);done=true;}
         }
@@ -330,7 +376,7 @@ function moveStep(){
           const jj=i+d*s,mm=mat[jj],kk=kind[mm];
           if(mv[jj]===stamp) break;
           if(kk===GAS){last=jj; if(kind[mat[jj+W]]===GAS) break; continue;}
-          if(kk===LIQ&&mm!==m&&densOf(jj)<ri-1){last=jj;continue;}
+          if(kk===LIQ&&mm!==m&&dnA[jj]<ri-1){last=jj;continue;}
           break;
         }
         if(last>=0) swap(i,last);
@@ -341,12 +387,32 @@ function moveStep(){
 
 // ================= pressão =================
 // BFS a partir da atmosfera: P_j = P_i + ρ̄·g·Δh. Regiões não alcançadas = seladas, com equação de estado própria.
+const PBUF=[P,Pn]; // P e Pn trocam de papel a cada passo; os núcleos recebem em PARG[0] qual dos dois é o Pn atual
+const K_PR0=parKernel((lo,hi)=>{const Pn=PBUF[PARG[0]];
+  for(let i=lo*W;i<hi*W;i++){
+    if(kind[mat[i]]===FIX||bod[i]){vis[i]=3;Pn[i]=0;rhoA[i]=0;} // peça rígida (mech.js) também sela
+    else{vis[i]=0;rhoA[i]=mat[i]===AR?gd[i]:pvx[i]||pvy[i]?0:densOf(i);} // matéria em voo (queda livre) não pesa na coluna
+  }
+});
+const K_PR1=parKernel((lo,hi)=>{const Pn=PBUF[PARG[0]];
+  for(let i=lo*W;i<hi*W;i++){
+    const v=vis[i]; if(v===3) continue;
+    const m=mat[i],k=kind[m];let p=Pn[i];
+    if(p<1000){p=1000;Pn[i]=p;} // coluna sustentada por força externa (ímã) acima de bolsão aberto: hidrostática daria P<0
+    if(k===GAS){
+      if(v===1){const r=p/pp[i]; if(r>1.00002||r<0.99998) T[i]*=1+pow1(r-1,gexp[m]);}
+      gd[i]=p*molar[m]/(RG*T[i]);
+    }else if(k===LIQ&&v===1){
+      T[i]+=T[i]*betaA[m]*(p-pp[i])/(CvA[m]*1e6);
+    }
+    pp[i]=p; tOld[i]=T[i];
+  }
+});
 function pressureStep(){
   const hg=0.5*G0*gm*DX;
-  for(let i=0;i<N;i++){
-    if(kind[mat[i]]===FIX||bod[i]){vis[i]=3;Pn[i]=0;rhoA[i]=0;} // peça rígida (mech.js) também sela
-    else{vis[i]=0;rhoA[i]=pvx[i]||pvy[i]?0:densOf(i);} // matéria em voo (queda livre) não pesa na coluna
-  }
+  Pn[0]=-1;const pb=PBUF[0][0]===-1?0:1; // célula 0 é parede: marca identifica o buffer (no worker P/Pn são outras views da mesma memória)
+  PARG[0]=pb;par(K_PR0,H);
+  for(let i=0;i<N;i+=W){vis[i]=3;vis[i+W-1]=3;}
   let qh=0,qt=0;
   if(!lid) for(let x=1;x<W-1;x++){ if(vis[x]===0){vis[x]=1;Pn[x]=PATM;q[qt++]=x;} }
   qh=bfs(qh,qt,1,hg); qt=qh;
@@ -374,18 +440,7 @@ function pressureStep(){
     for(let a=start;a<qt;a++){const i=q[a];let p=base+Pn[i];if(p<1000)p=1000;Pn[i]=p;}
   }
   // pós: adiabático em gases abertos, densidade dos gases, aquecimento por compressão em líquidos
-  for(let i=0;i<N;i++){
-    const v=vis[i]; if(v===3) continue;
-    const m=mat[i],k=kind[m];let p=Pn[i];
-    if(p<1000){p=1000;Pn[i]=p;} // coluna sustentada por força externa (ímã) acima de bolsão aberto: hidrostática daria P<0
-    if(k===GAS){
-      if(v===1){const r=p/pp[i]; if(r>1.00002||r<0.99998) T[i]*=Math.pow(r,gexp[m]);}
-      gd[i]=p*molar[m]/(RG*T[i]);
-    }else if(k===LIQ&&v===1){
-      T[i]+=T[i]*betaA[m]*(p-pp[i])/(CvA[m]*1e6);
-    }
-    pp[i]=p; tOld[i]=T[i];
-  }
+  PARG[0]=pb;par(K_PR1,H);
   if(bodies.length) mEv.fill(0);
   const t=P;P=Pn;Pn=t;
 }
@@ -394,7 +449,18 @@ function pressureStep(){
 // um caminho por dentro da água (faixas de ±10⁵ Pa) → empuxo/vento espúrio. Sem massa a fila leve fica vazia: BFS original.
 // ⚠️ Assumido: perto da massa, sólido/pó encostado lateralmente no ar recebe a P do ar (sem o peso da pilha acima).
 const qL=new Int32Array(N),qD=new Int32Array(N);
+function bfsFlat(qh,qt,mark,hg){ // sem massas nem telecinese: mesma ordem do BFS geral, sem gHp/filas duplas. Colunas 0 e W−1 são parede (vis=3)
+  while(qh<qt){
+    const i=q[qh++],pi=Pn[i],ri=rhoA[i];
+    let j=i+W;if(j<N&&vis[j]===0){vis[j]=mark;Pn[j]=pi+hg*(ri+rhoA[j]);q[qt++]=j;}
+    j=i-W;if(j>=0&&vis[j]===0){vis[j]=mark;Pn[j]=pi-hg*(ri+rhoA[j]);q[qt++]=j;}
+    j=i-1;if(vis[j]===0){vis[j]=mark;Pn[j]=pi;q[qt++]=j;}
+    j=i+1;if(vis[j]===0){vis[j]=mark;Pn[j]=pi;q[qt++]=j;}
+  }
+  return qt;
+}
 function bfs(qh,qt,mark,hg){
+  if(!gAny&&!tkN) return bfsFlat(qh,qt,mark,hg);
   let lh=0,lt=0,dh=0,dt=0;
   for(let a=qh;a<qt;a++){const i=q[a];if(gLoc[i]&&(rhoA[i]===0||kind[mat[i]]===GAS))qL[lt++]=i;else qD[dt++]=i;}
   while(lh<lt||dh<dt){
@@ -425,16 +491,26 @@ function xfer(i,j,mi,a,Ci,f){ // f: fração da condução (borda da telecinese)
   E*=f;
   T[i]+=E/Ci; T[j]-=E/Cj;
 }
-function heatStep(){
-  const odd=stamp&1;
-  for(let yy=0;yy<H;yy++){
-    const y=odd?yy:H-1-yy,row=y*W;
+// faixas alternadas: cada faixa troca calor com a 1ª linha da seguinte, então pares e ímpares rodam em turnos
+const K_HEAT=parKernel((lo,hi,ci)=>{
+  if(ci>=PAR_NC/2)return;
+  const s=2*ci+PARG[1],y0=(H*s/PAR_NC)|0,y1=(H*(s+1)/PAR_NC)|0;heatRows(y0,y1,PARG[0]!==0,0);
+});
+function heatRows(y0,y1,odd,tkN){
+  for(let yy=y0;yy<y1;yy++){
+    const y=odd?yy:y0+y1-1-yy,row=y*W;
     for(let x=0;x<W;x++){
-      const i=row+x,mi=mat[i],a=kc[mi],Ci=capOf(i,mi);
+      const i=row+x;if(blkQ[BL[i]]){x|=BSZ-1;continue;}
+      const mi=mat[i],a=kc[mi],Ci=capOf(i,mi);
       if(x<W-1) xfer(i,i+1,mi,a,Ci,tkN&&tkM[i]!==tkM[i+1]?tkHF(i,i+1):1);
       if(y<H-1) xfer(i,i+W,mi,a,Ci,tkN&&tkM[i]!==tkM[i+W]?tkHF(i,i+W):1);
     }
   }
+}
+function heatStep(){
+  const odd=stamp&1;
+  if(tkN) heatRows(0,H,odd,tkN);
+  else{PARG[0]=odd;PARG[1]=0;par(K_HEAT,PAR_NC);PARG[1]=1;par(K_HEAT,PAR_NC);}
   for(let x=0;x<W;x++){T[x+(H-1)*W]=293.15; if(lid||x===0||x===W-1) T[x]=293.15;}
   for(let y=0;y<H;y++){T[y*W]=293.15;T[y*W+W-1]=293.15;}
 }
@@ -558,7 +634,7 @@ function stateStep(){
     const row=y*W;
     for(let x=1;x<W-1;x++){
       const i=row+x,m=mat[i];
-      if(!actA[m]) continue;
+      if(!actA[m]){if(blkIn[BL[i]]&&m===AR)x|=BSZ-1;continue;}
       if(m===FOGO){fire(i);continue;}
       if(m===RESIST){T[i]=heaterT;continue;}
       if(exW[m]>0){ // explosivo: calor, chama, faísca/plasma ou choque (nitro) detonam
@@ -617,7 +693,7 @@ function stateStep(){
       }
       // mudanças de fase com calor latente (lat>0 rumo a hi, lat<0 rumo a lo)
       const ht=hiTy[m];
-      if(ht){
+      if(ht&&!(ht===2&&p>=PATM&&T[i]<=hiT[m]&&!(lat[i]>0))){ // acima de 1 atm o ponto de ebulição só sobe
         const th=ht===1?hiT[m]:ht===2?tb(hiT[m],hiLm[m],hiCap[m],p):hiT[m]+hiLm[m]*(p-PATM);
         const t=T[i];
         if(t>th){const l=lat[i]+t-th;T[i]=th;if(l>=hiL[m]){T[i]=th;convert(i,hiTo[m]);continue;}lat[i]=l;}
@@ -718,9 +794,14 @@ function paintLine(x0,y0,x1,y1,tl){
 }
 
 // ================= cenários =================
-function rectM(x0,y0,x1,y1,m,t){for(let y=y0;y<=y1;y++)for(let x=x0;x<=x1;x++){if(x<1||x>W-2||y<1||y>H-2)continue;setCell(y*W+x,m,t===undefined?(m===RESIST?heaterT:T0A[m]):t);}}
+// Cenários são desenhados em coordenadas de uma câmara 200×200. Em grade maior ficam no mesmo tamanho físico, centralizados e
+// apoiados no chão; o que encosta nas bordas (piso, lago, haste do teto) estica até a parede. Paredes finas (≤3) não esticam.
+const PX=Math.max(0,(W-200)>>1),PY=Math.max(0,H-200);
+function rectM(x0,y0,x1,y1,m,t){
+  if(PY){const wide=x1-x0>2;x0=x0<=1&&wide?1:x0+PX;x1=x1>=198&&wide?W-2:x1+PX;y0=y0<=1?1:y0+PY;y1+=PY;}
+  for(let y=y0;y<=y1;y++)for(let x=x0;x<=x1;x++){if(x<1||x>W-2||y<1||y>H-2)continue;setCell(y*W+x,m,t===undefined?(m===RESIST?heaterT:T0A[m]):t);}}
 function boxM(x0,y0,x1,y1,th,m){rectM(x0,y0,x1,y0+th-1,m);rectM(x0,y1-th+1,x1,y1,m);rectM(x0,y0,x0+th-1,y1,m);rectM(x1-th+1,y0,x1,y1,m);}
-function magRect(x0,y0,x1,y1,d){rectM(x0,y0,x1,y1,IMA);for(let y=y0;y<=y1;y++)for(let x=x0;x<=x1;x++)magnetize(y*W+x,d);}
+function magRect(x0,y0,x1,y1,d){rectM(x0,y0,x1,y1,IMA);for(let y=y0;y<=y1;y++)for(let x=x0;x<=x1;x++)magnetize((y+PY)*W+x+PX,d);}
 function clearAll(){
   if(typeof timeReset==='function')timeReset();
   tkClear(); mechReset(); P.fill(PATM); emReset(); airReset(); gravReset(); radReset(); rA.fill(0); bu.fill(0); cmp.fill(0); dAcc.fill(0);
@@ -757,7 +838,7 @@ function neonText(lines,cx){
   const mk=new Uint8Array(N);
   for(let y=0;y<chh;y++)for(let xx=0;xx<cw;xx++)if(b[y*cw+xx]){const gx=xx/SC|0,gy=y/SC|0;if(gx>1&&gx<W-2&&gy>1&&gy<H-2)mk[gy*W+gx]=1;}
   for(let i=0;i<N;i++)if(mk[i]){const gx=i%W,gy=i/W|0;rectM(gx,gy,gx,gy,NEON);
-    for(let dy=-1;dy<=1;dy++)for(let dx=-1;dx<=1;dx++){const j=i+dy*W+dx;if(!mk[j]&&mat[j]!==VIDRO)rectM(gx+dx,gy+dy,gx+dx,gy+dy,VIDRO);}}
+    for(let dy=-1;dy<=1;dy++)for(let dx=-1;dx<=1;dx++){const j=i+dy*W+dx;if(!mk[j]&&mat[j+PY*W+PX]!==VIDRO)rectM(gx+dx,gy+dy,gx+dx,gy+dy,VIDRO);}}
 }
 const PRESETS={
   neonSign(){ // letreiro: tubos de neon selados entre placas de alta tensão; campo acima de ~15% da ruptura → descarga luminescente
@@ -1614,13 +1695,25 @@ updRuler();
 // loop
 // ar + pressão (~60% do custo) a cada 2 passos quando o ar está calmo; qualquer agitação volta a todo passo por ≥30 passos.
 // Pulam juntos: tOld (renovado na pressão) acumula o calor dos 2 passos para a fonte térmica do ar; aInj acumula até rodar.
+const FIELD_REST=6; // nada se movendo: a cada 6
 let fieldSkip=0,fieldHot=0,fieldEvery=false;
 function fieldDue(){
   if(fieldEvery||avMax>.04||detN||tkN||bodies.length||windS||storm||gAny) fieldHot=30; else if(fieldHot) fieldHot--;
-  if(fieldHot) return true; fieldSkip^=1; return fieldSkip===0;
+  if(fieldHot){fieldSkip=0;return true;}
+  if(++fieldSkip<(blkAwake?2:FIELD_REST)) return false; fieldSkip=0; return true;
 }
 let simN=0;
-function simStep(){simN++;const fd=fieldDue();gravStep();moveStep();flyStep();if(fd)airStep();mechStep();if(fd)pressureStep();heatStep();stateStep();explodeStep();lifeStep();virusStep();if(typeof fxStep==='function')fxStep();radStep();if(storm)weatherStep();tkHide();elecStep();tkShow();}
+// Pressão estática (peso da coluna, regiões seladas) a cada 2 passos mesmo com ar agitado; com peças, telecinese ou massas, todo passo.
+// No passo sem pressão, tOld do gás é renovado aqui: a fonte térmica do ar não conta o mesmo calor duas vezes.
+let presSkip=0;
+const K_TOLD=parKernel((lo,hi)=>{for(let i=lo*W;i<hi*W;i++)if(kind[mat[i]]===GAS)tOld[i]=T[i];});
+function presDue(fd){
+  if(!fd) return false;
+  if(!fieldHot||bodies.length||tkN||gAny||presSkip){presSkip=0;return true;}
+  presSkip=1;par(K_TOLD,H);
+  return false;
+}
+function simStep(){simN++;blkScan();const fd=fieldDue();gravStep();moveStep();flyStep();if(fd)airStep();mechStep();if(presDue(fd))pressureStep();heatStep();stateStep();explodeStep();lifeStep();virusStep();if(typeof fxStep==='function')fxStep();radStep();if(storm)weatherStep();tkHide();elecStep();tkShow();}
 const SIM_BUDGET=14;let last=performance.now(),fps=60,frameN=0,simMs=0;
 // parte de simulação do frame: roda aqui (modo único) ou no worker (wk.js) quando a página está isolada
 function simFrame(t0,budget,hold,mul){

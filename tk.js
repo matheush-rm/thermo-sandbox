@@ -203,7 +203,7 @@ function tkPull(cx,cy){
             const wx=(qx+ddx)>>1,wy=(qy+ddy)>>1;
             if(wx>=0&&wx<AW&&wy>=0&&wy<AH){const c=wy*AW+wx;
               if(!aBlk[c]){const ax=avx[c]+vxStep*.06,ay=avy[c]+vyStep*.06;
-                avx[c]=ax>.5?.5:ax<-.5?-.5:ax;avy[c]=ay>.5?.5:ay<-.5?-.5:ay;}}
+                aCalm[BL[(c/AW|0)*AC*W+c%AW*AC]]=0;avx[c]=ax>.5?.5:ax<-.5?-.5:ax;avy[c]=ay>.5?.5:ay<-.5?-.5:ay;}}
           }
           break;
         }
@@ -231,7 +231,7 @@ function tkRelease(){
     {const dx=i%W-gx,dy=((i/W)|0)-gy,d=dx*dx+dy*dy;if(d<bd){bd=d;cc=i;}}
     const c=AF[i],k=kind[mat[i]];
     if(!tkCs[c]){tkCs[c]=1;tkCq[nc++]=c;}
-    if(k===GAS){if(airOn){const e=P[i]-PATM;if(e>0)aInj[c]+=e*.25;if(fly){avx[c]=vx/AC;avy[c]=vy/AC;}}} // gás pressurizado se expande e mantém o embalo
+    if(k===GAS){if(airOn){const e=P[i]-PATM;if(e>0)aInj[c]+=e*.25;if(fly){aCalm[BL[i]]=0;avx[c]=vx/AC;avy[c]=vy/AC;}}} // gás pressurizado se expande e mantém o embalo
     else if(fly&&k!==FIX){pvx[i]=vx;pvy[i]=vy;flyOn=true;}
   }
   if(airOn&&tkE>0&&nc){const e=tkE/nc;for(let k=0;k<nc;k++)aInj[tkCq[k]]+=e;}

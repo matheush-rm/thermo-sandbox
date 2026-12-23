@@ -274,7 +274,7 @@ dialog code{font-family:var(--mono);color:var(--txt);font-size:11.5px;background
   <aside class="left">
     <div class="panel brand">
       <div class="logo"></div>
-      <h1>Câmara de <span>Pressão</span><small id="gridLbl">20 m · 200×200 células</small></h1>
+      <h1>Câmara de <span>Pressão</span><small id="gridLbl">40 m · 400×400 células</small></h1>
     </div>
     <div class="panel mats">
       <div class="ph">Materiais <span id="matCount"></span></div>
@@ -338,7 +338,7 @@ dialog code{font-family:var(--mono);color:var(--txt);font-size:11.5px;background
       <div class="stagebox">
         <div class="frame">
           <div class="stage" id="stage">
-            <canvas id="cv" width="200" height="200"></canvas>
+            <canvas id="cv" width="400" height="400"></canvas>
             <canvas id="ov"></canvas>
             <div id="flash"></div>
             <div id="brush"></div>
@@ -474,7 +474,7 @@ dialog code{font-family:var(--mono);color:var(--txt);font-size:11.5px;background
   <div class="hd"><h2>Física do modelo</h2><button class="ib" id="bHelpX">Fechar</button></div>
   <div class="bd">
     <ul>
-      <li><b>Escala:</b> 200×200 células, 1 célula = 10 cm → câmara de 20 m. Pressão em Pa absolutos (atmosfera = 101,325 kPa no topo aberto).</li>
+      <li><b>Escala:</b> 1 célula = 10 cm; padrão 400×400 células → câmara de 40 m (<code>?n=200</code> = 20 m, mais rápido). Pressão em Pa absolutos (atmosfera = 101,325 kPa no topo aberto).</li>
       <li><b>Pressão hidrostática:</b> busca em largura a partir da atmosfera somando <code>ρ·g·Δh</code> (matéria em voo/queda livre não pesa); vale para vasos comunicantes e sinos de mergulho. Regiões seladas por sólidos fixos têm pressão própria.</li>
       <li><b>Gases:</b> equação de estado ideal <code>P = ρRT/M</code>. Em região selada, aquecer gás aumenta a pressão (Gay‑Lussac); em região aberta, compressão/expansão é adiabática <code>T·(P₂/P₁)^((γ−1)/γ)</code> — bolhas que sobem esfriam.</li>
       <li><b>Líquidos:</b> densidade varia com T (água tem máximo a 4 °C). Líquido selado e aquecido gera pressão térmica <code>ΔP = (β/κ)·ΔT</code> (~4,6 bar/K na água).</li>
@@ -502,6 +502,7 @@ dialog code{font-family:var(--mono);color:var(--txt);font-size:11.5px;background
 </dialog>
 
 <script src="boot.js"></script>
+<script src="par.js"></script>
 <script src="sim.js"></script>
 <script src="air.js"></script>
 <script src="grav.js"></script>

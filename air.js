@@ -29,7 +29,7 @@ function airLevels(){const key=gVer+'|'+gm;if(key===lvKey)return;lvKey=key;
   for(let c=0;c<AN;c++){const x=(c%AW)*AC+1,y=((c/AW)|0)*AC+1;ph[c]=gPhi[y*W+x]-gm*G0*y*DX;}
   ord.sort((p,q)=>ph[p]-ph[q]); // estável: empates (g uniforme) ficam em ordem de linha
   for(let r=0;r<AN;r++)aLev[ord[r]]=(r/ABIN)|0;}
-function airReset(){ap.fill(0);avx.fill(0);avy.fill(0);aInj.fill(0);apS.fill(0);apMax=0;avMax=0;}
+function airReset(){aCalm.fill(0);blkAir.fill(0);ap.fill(0);avx.fill(0);avy.fill(0);aInj.fill(0);apS.fill(0);apMax=0;avMax=0;}
 // sobrepressão vista por uma célula fina; perto de parede usa a célula grossa do lado do gás (d = direção para fora)
 function apAt(j,d){let c=AF[j];if(aBlk[c]){const n=j+d;if(n>=0&&n<N&&!aBlk[AF[n]])c=AF[n];}return ap[c];}
 function bil(a,fx,fy){
@@ -37,34 +37,40 @@ function bil(a,fx,fy){
   const x0=fx|0,y0=fy|0,tx=fx-x0,ty=fy-y0,c=y0*AW+x0;
   return (a[c]*(1-tx)+a[c+1]*tx)*(1-ty)+(a[c+AW]*(1-tx)+a[c+AW+1]*tx)*ty;
 }
-function airStep(){
-  if(!airOn) return;
-  const AV_MAX=Math.max(.6,1.05*windF/343*C_AIR); // teto da grade: ≥ explosões (.6) e ≥ força máx. do vento
-  // 1) agrega células finas: sólidos bloqueiam; fonte térmica Σ ΔT/T dos gases (T−tOld: calor desde o último passo, sem transporte)
-  aBlk.fill(0);aGas.fill(0);aDen.fill(0);aRho.fill(0);aQ.fill(0);aBg.fill(0);
-  for(let i=0;i<N;i++){
+// Blocos (sim.js: BL; 16×16 células = 8×8 da grade do ar):
+//  aHld: ar uniforme (blkQ) já agregado antes → reaproveita densidade/máscaras
+//  aSlp: ar parado (|u|, |p| e desvio de densidade desprezíveis nele e nos 8 vizinhos) → fica congelado; revisto a cada A_WAKE passos
+const aHld=new Uint8Array(BN),aCalm=new Uint8Array(BN),aSlp=new Uint8Array(BN),aBAct=new Uint8Array(BN),aSig=new Float64Array(BN);
+const A_UCALM=1e-3,A_PCALM=30,A_RCALM=.005,A_WAKE=32;let aTick=0;
+const aBlkOf=(cx,cy)=>(cy>>BSH-1)*BW+(cx>>BSH-1);
+// (1+e)^k − 1; série de 4ª ordem perto de 0 (erro < 1e-11 para |e| < .01), Math.pow fora
+function pow1(e,k){return e<.01&&e>-.01?k*e*(1+(k-1)*.5*e*(1+(k-2)/3*e*(1+(k-3)*.25*e))):Math.pow(1+e,k)-1;}
+// núcleos paralelos (par.js) por linha da grade do ar; PARG: teto de velocidade, empuxo, há massas, tampa
+const K_AGG=parKernel((lo,hi)=>{
+  for(let cy=lo;cy<hi;cy++)for(let cx=0;cx<AW;cx++){if((cx&7)===0&&aHld[aBlkOf(cx,cy)]){cx+=7;continue;}const c=cy*AW+cx;aBlk[c]=0;aGas[c]=0;aDen[c]=0;aRho[c]=0;}
+  for(let y=lo*AC;y<hi*AC;y++)for(let x=0;x<W;x++){const i=y*W+x;
+    if((x&BSZ-1)===0&&aHld[BL[i]]){x+=BSZ-1;continue;}
     const m=mat[i],k=kind[m],c=AF[i];
     if(k===FIX||tkM[i]||bod[i]){aBlk[c]=1;continue;} // campo da telecinese e peças rígidas (mech.js): obstáculo para o ar
     if(k===GAS){aGas[c]++;aRho[c]+=gd[i];const t0=tOld[i];if(t0>1){let r=(T[i]-t0)/t0;if(r>3)r=3;else if(r<-.5)r=-.5;aQ[c]+=r;}}
     else aDen[c]++;
   }
   const qs=PATM*THERM/(AC*AC);
-  for(let c=0;c<AN;c++){
-    const g=aGas[c],rho=g?aRho[c]/g:RHO_AIR; aRho[c]=rho;
+  for(let cy=lo,c=lo*AW;cy<hi;cy++)for(let cx=0,ab=0;cx<AW;cx++,c++){
+    if((cx&7)===0)ab=aBlkOf(cx,cy);
+    if(aHld[ab]&&aInj[c]===0)continue; // uniforme e sem fonte: densidade e pressão já valem
+    const g=aGas[c],rho=aHld[ab]?aRho[c]:g?aRho[c]/g:RHO_AIR; aRho[c]=rho;
+    if(aInj[c]!==0)aCalm[ab]=0;
     let kv=RHO_AIR/rho; kv=kv>4?4:kv<.25?.25:kv; aKv[c]=KV*kv;
     if(aBlk[c]){aInj[c]=0;continue;}
     let p=ap[c]+aInj[c]+qs*aQ[c]; aInj[c]=0;
     ap[c]=p>AP_MAX?AP_MAX:p<AP_MIN?AP_MIN:p;
   }
-  const gb=BUOY*gm;
-  // referência do empuxo: densidade média do gás no MESMO nível de potencial (linha horizontal em g uniforme, anel em volta
-  // de uma massa). Ar estratificado em equilíbrio hidrostático (comprimido perto da massa) tem b ≈ 0; a hidrostática já está em P.
-  if(gb>0||gAny){airLevels();lvS.fill(0);lvN.fill(0);
-    for(let c=0;c<AN;c++)if(!aBlk[c]&&aGas[c]){const l=aLev[c];lvS[l]+=aRho[c];lvN[l]++;}
-    for(let c=0;c<AN;c++){const l=aLev[c];aBg[c]=lvN[l]?lvS[l]/lvN[l]:RHO_AIR;}}
+});
+const K_MOM=parKernel((lo,hi)=>{const AV_MAX=PARG[0],gb=PARG[1],gAny=PARG[2]!==0;
   // 2) momento: gradiente de pressão + empuxo; arrasto de líquidos/pós na célula
-  for(let cy=0;cy<AH;cy++){const row=cy*AW;
-    for(let cx=0;cx<AW;cx++){const c=row+cx;
+  for(let cy=lo;cy<hi;cy++){const row=cy*AW;
+    for(let cx=0;cx<AW;cx++){if((cx&7)===0&&aSlp[aBlkOf(cx,cy)]){cx+=7;continue;}const c=row+cx;
       if(aBlk[c]){avx[c]=0;avy[c]=0;continue;}
       const dr=1-.05*aDen[c];
       if(cx<AW-1&&!aBlk[c+1]){let u=avx[c]*dr*.998-(ap[c+1]-ap[c])*.5*(aKv[c]+aKv[c+1]);
@@ -74,12 +80,14 @@ function airStep(){
         if((gb>0||gAny)&&aGas[c]&&aGas[n]){const rf=.5*(aRho[c]+aRho[n]);let b=(rf-.5*(aBg[c]+aBg[n]))/rf;b=b>1?1:b<-4?-4:b;v+=(gb+BUOY*.5*(gCy[c]+gCy[n]))*b;}
         avy[c]=v>AV_MAX?AV_MAX:v<-AV_MAX?-AV_MAX:v;} else avy[c]=0;
     }}
+});
+const K_ADV=parKernel((lo,hi)=>{
   // 3) advecção semi-lagrangiana da velocidade (termo (u·∇)u: vórtices e jatos se transportam)
   // deslocamento limitado a ½ célula: com |u|>½ o ponto de partida cai quase todo na face vizinha; num modo xadrez
   // (sinais alternados) a interpolação invertia o sinal (0,4·u − 0,6·u) → saída virava entrada e a célula se comprimia
   // sozinha até AP_MAX (pontos de ~17 atm presos após explosões)
-  for(let cy=0;cy<AH;cy++){const row=cy*AW;
-    for(let cx=0;cx<AW;cx++){const c=row+cx;
+  for(let cy=lo;cy<hi;cy++){const row=cy*AW;
+    for(let cx=0;cx<AW;cx++){if((cx&7)===0&&aSlp[aBlkOf(cx,cy)]){cx+=7;continue;}const c=row+cx;
       let u=avx[c];
       if(u!==0){const v=.25*(avy[c]+(cx<AW-1?avy[c+1]:0)+(cy>0?avy[c-AW]+(cx<AW-1?avy[c-AW+1]:0):0));
         tvx[c]=(u<1e-3&&u>-1e-3&&v<1e-3&&v>-1e-3)?u:bil(avx,cx-(u>.5?.5:u<-.5?-.5:u),cy-(v>.5?.5:v<-.5?-.5:v));} else tvx[c]=0;
@@ -87,53 +95,95 @@ function airStep(){
       if(v!==0){const u2=.25*(avx[c]+(cx>0?avx[c-1]:0)+(cy<AH-1?avx[c+AW]+(cx>0?avx[c+AW-1]:0):0));
         tvy[c]=(v<1e-3&&v>-1e-3&&u2<1e-3&&u2>-1e-3)?v:bil(avy,cx-(u2>.5?.5:u2<-.5?-.5:u2),cy-(v>.5?.5:v<-.5?-.5:v));} else tvy[c]=0;
     }}
-  for(let c=0;c<AN;c++){avx[c]=aBlk[c]?0:tvx[c];avy[c]=aBlk[c]?0:tvy[c];}
+});
+const K_CPY=parKernel((lo,hi)=>{
+  for(let cy=lo;cy<hi;cy++)for(let cx=0;cx<AW;cx++){if((cx&7)===0&&aSlp[aBlkOf(cx,cy)]){cx+=7;continue;}const c=cy*AW+cx;avx[c]=aBlk[c]?0:tvx[c];avy[c]=aBlk[c]?0:tvy[c];}
+});
+const K_DIV=parKernel((lo,hi)=>{
   // 4) continuidade: p' −= γP₀·∇·u (compressão isentrópica); viscosidade artificial leve
-  let pm=0,vm=0;
-  for(let cy=0;cy<AH;cy++){const row=cy*AW;
-    for(let cx=0;cx<AW;cx++){const c=row+cx;
+  for(let cy=lo;cy<hi;cy++){const row=cy*AW;
+    for(let cx=0;cx<AW;cx++){if((cx&7)===0&&aSlp[aBlkOf(cx,cy)]){cx+=7;continue;}const c=row+cx;
       if(aBlk[c]){aCmp[c]=0;continue;}
       const div=avx[c]-(cx>0?avx[c-1]:0)+avy[c]-(cy>0?avy[c-AW]:0);
       const p0=ap[c];let p=p0*.998-KP*div;
       p=p>AP_MAX?AP_MAX:p<AP_MIN?AP_MIN:p; apS[c]=p;
       aQ[c]=p0; // pressão antes da divergência (já com fontes isocóricas)
     }}
-  const open=!lid;
-  for(let cy=0;cy<AH;cy++){const row=cy*AW;
-    for(let cx=0;cx<AW;cx++){const c=row+cx;
+});
+const K_PRS=parKernel((lo,hi,ci)=>{
+  const open=PARG[3]===0;let pm=0;
+  for(let cy=lo;cy<hi;cy++){const row=cy*AW;
+    for(let cx=0;cx<AW;cx++){if((cx&7)===0&&aSlp[aBlkOf(cx,cy)]){cx+=7;continue;}const c=row+cx;
       if(aBlk[c]) continue;
-      if(open&&cy===0){ap[c]=0;aCmp[c]=Math.pow(PATM/(PATM+aQ[c]),GX_AIR)-1;continue;} // topo aberto: reservatório atmosférico
+      if(open&&cy===0){ap[c]=0;aCmp[c]=pow1(-aQ[c]/(PATM+aQ[c]),GX_AIR);continue;} // topo aberto: reservatório atmosférico
       let s=0,n=0;
       if(cx>0&&!aBlk[c-1]){s+=apS[c-1];n++;} if(cx<AW-1&&!aBlk[c+1]){s+=apS[c+1];n++;}
       if(cy>0&&!aBlk[c-AW]){s+=apS[c-AW];n++;} if(cy<AH-1&&!aBlk[c+AW]){s+=apS[c+AW];n++;}
       const p=n?apS[c]+.04*(s/n-apS[c]):apS[c]; ap[c]=p;
       // fator adiabático EXATO a partir da pressão final armazenada: o produto telescopa (ciclo fechado volta à mesma T);
       // aproximação linear 1+γ'r deixava +γ'r² por ciclo → bomba de calor numérica sob vento/ciclone
-      aCmp[c]=Math.pow((PATM+p)/(PATM+aQ[c]),GX_AIR)-1;
+      aCmp[c]=pow1((p-aQ[c])/(PATM+aQ[c]),GX_AIR);
       const a=p<0?-p:p; if(a>pm)pm=a;
     }}
+  PRES[ci*8]=pm;
+});
+const K_BLK=parKernel((lo,hi)=>{
   // células bloqueadas herdam a média dos vizinhos livres (leituras perto de paredes)
-  for(let c=0;c<AN;c++){if(!aBlk[c])continue;const cx=c%AW;let s=0,n=0;
+  for(let c=lo*AW;c<hi*AW;c++){if(!aBlk[c])continue;const cx=c%AW;let s=0,n=0;
     if(cx>0&&!aBlk[c-1]){s+=ap[c-1];n++;} if(cx<AW-1&&!aBlk[c+1]){s+=ap[c+1];n++;}
     if(c>=AW&&!aBlk[c-AW]){s+=ap[c-AW];n++;} if(c<AN-AW&&!aBlk[c+AW]){s+=ap[c+AW];n++;}
     ap[c]=n?s/n:0;}
+});
+const K_CEN=parKernel((lo,hi,ci)=>{
   // 5) velocidade no centro (células finas/passo) e máscara de atividade
-  for(let c=0;c<AN;c++){
+  let vm=0;
+  for(let cy=lo;cy<hi;cy++)for(let cx=0,ab=0;cx<AW;cx++){const c=cy*AW+cx;
+    if((cx&7)===0){ab=aBlkOf(cx,cy);if(aSlp[ab]){aAct.fill(0,c,Math.min(c-cx+AW,c+8));cx+=7;continue;}}
     if(aBlk[c]){ucx[c]=0;ucy[c]=0;aAct[c]=0;continue;}
-    const cx=c%AW,u=(avx[c]+(cx>0?avx[c-1]:0))*.5*AC,v=(avy[c]+(c>=AW?avy[c-AW]:0))*.5*AC;
+    const u=(avx[c]+(cx>0?avx[c-1]:0))*.5*AC,v=(avy[c]+(c>=AW?avy[c-AW]:0))*.5*AC;
     ucx[c]=u;ucy[c]=v;const s=(u<0?-u:u)+(v<0?-v:v);if(s>vm)vm=s;
-    const cy=(c/AW)|0,pc=ap[c],pl=cx>0&&!aBlk[c-1]?ap[c-1]:pc,pr=cx<AW-1&&!aBlk[c+1]?ap[c+1]:pc,
+    const pc=ap[c],pl=cx>0&&!aBlk[c-1]?ap[c-1]:pc,pr=cx<AW-1&&!aBlk[c+1]?ap[c+1]:pc,
       pu=cy>0&&!aBlk[c-AW]?ap[c-AW]:pc,pd=cy<AH-1&&!aBlk[c+AW]?ap[c+AW]:pc,gx=(pl-pr)*.5,gy=(pu-pd)*.5;
     agx[c]=gx;agy[c]=gy; // −∇p (Pa/célula grossa)
     const r=aCmp[c];aAct[c]=(s>.04||r>3e-4||r<-3e-4||gx>3e3||gx<-3e3||gy>3e3||gy<-3e3)?1:0;
+    if(aAct[c]){aBAct[ab]=1;if(cy<AH-1)aBAct[aBlkOf(cx,cy+1)]=1;} // +1: superfície sente o vento da célula de cima
+    if(s>A_UCALM*AC||pc>A_PCALM||pc<-A_PCALM)aCalm[ab]=0;
   }
+  PRES[ci*8]=vm;
+});
+function airStep(){
+  if(!airOn) return;
+  const AV_MAX=Math.max(.6,1.05*windF/343*C_AIR); // teto da grade: ≥ explosões (.6) e ≥ força máx. do vento
+  // 1) agrega células finas: sólidos bloqueiam; fonte térmica Σ ΔT/T dos gases (T−tOld: calor desde o último passo, sem transporte)
+  aQ.fill(0);aBg.fill(0);
+  const wake=aTick++%A_WAKE===0;
+  for(let b=0;b<BN;b++){const h=blkQ[b]&&blkAir[b]&&!wake&&!tkN&&!bodies.length?1:0;aHld[b]=h;blkAir[b]=blkQ[b];}
+  par(K_AGG,AH);
+  const gb=BUOY*gm;
+  // referência do empuxo: densidade média do gás no MESMO nível de potencial (linha horizontal em g uniforme, anel em volta
+  // de uma massa). Ar estratificado em equilíbrio hidrostático (comprimido perto da massa) tem b ≈ 0; a hidrostática já está em P.
+  if(gb>0||gAny){airLevels();lvS.fill(0);lvN.fill(0);
+    for(let c=0;c<AN;c++)if(!aBlk[c]&&aGas[c]){const l=aLev[c];lvS[l]+=aRho[c];lvN[l]++;}
+    for(let c=0;c<AN;c++){const l=aLev[c];aBg[c]=lvN[l]?lvS[l]/lvN[l]:RHO_AIR;}}
+  if(gb>0||gAny)for(let cy=0;cy<AH;cy++)for(let cx=0;cx<AW;cx++){if((cx&7)===0&&!aCalm[aBlkOf(cx,cy)]){cx+=7;continue;}const c=cy*AW+cx;if(!aBlk[c]&&aGas[c]){const d=aRho[c]-aBg[c];if(d>A_RCALM*aBg[c]||d<-A_RCALM*aBg[c])aCalm[aBlkOf(cx,cy)]=0;}}
+  for(let by=0,b=0;by<BH;by++)for(let bx=0;bx<BW;bx++,b++){let sl=wake||!aHld[b]||gAny?0:1;
+    for(let dy=-1;dy<=1&&sl;dy++)for(let dx=-1;dx<=1;dx++){const x=bx+dx,y=by+dy;if(x>=0&&y>=0&&x<BW&&y<BH&&!aCalm[y*BW+x]){sl=0;break;}}
+    aSlp[b]=sl;}
+  PARG[0]=AV_MAX;PARG[1]=gb;PARG[2]=gAny?1:0;PARG[3]=lid?1:0;
+  par(K_MOM,AH);par(K_ADV,AH);par(K_CPY,AH);par(K_DIV,AH);
+  par(K_PRS,AH);const pm=parMax(0);
+  par(K_BLK,AH);
+  aCalm.fill(1);aBAct.fill(0);
+  par(K_CEN,AH);const vm=parMax(0);
   apMax=pm;avMax=vm;
   // 6) acoplamento com as partículas: adiabática nos gases + transporte/arrasto
   stamp=stamp>=255?1:stamp+1;
   for(let y=1;y<H-1;y++){
     const row=y*W,ltr=rnd()<.5;
     for(let xx=1;xx<W-1;xx++){
-      const x=ltr?xx:W-1-xx,i=row+x;let c=AF[i];
+      const x=ltr?xx:W-1-xx,i=row+x;
+      if(!aBAct[BL[i]]){xx+=ltr?BSZ-1-(x&(BSZ-1)):x&(BSZ-1);continue;}
+      let c=AF[i];
       // superfície de líquido/pó: célula grossa sem gás → sente o vento da célula de cima (camada limite)
       if(!aGas[c]&&c>=AW&&aGas[c-AW]&&kind[mat[i-W]]===GAS) c-=AW;
       if(!aAct[c]) continue;
@@ -186,9 +236,9 @@ function airWind(x,y){
   const x0=Math.max(0,X-R|0),x1=Math.min(AW-1,X+R+1|0),y0=Math.max(0,Y-R|0),y1=Math.min(AH-1,Y+R+1|0);
   for(let cy=y0;cy<=y1;cy++)for(let cx=x0;cx<=x1;cx++){const c=cy*AW+cx;if(aBlk[c])continue;
     const r=Math.hypot(cx+.5-X,cy+.5-Y);if(r>R)continue;const w=.5*(1-r/R*.5);
-    avx[c]+=(tu-avx[c])*w;avy[c]+=(tv-avy[c])*w;}
+    aCalm[BL[(c/AW|0)*AC*W+c%AW*AC]]=0;avx[c]+=(tu-avx[c])*w;avy[c]+=(tv-avy[c])*w;}
 }
-function airCyclone(x,y,cw){
+function airCyclone(x,y,cw){aCalm.fill(0);
   if(!airOn) return;
   const R=Math.max(2,(brush+2)/AC),RR=R*1.6,X=(x+.5)/AC,Y=(y+.5)/AC,S=.83*windF/343*C_AIR*(cw?-1:1);
   const x0=Math.max(0,X-RR|0),x1=Math.min(AW-1,X+RR+1|0),y0=Math.max(0,Y-RR|0),y1=Math.min(AH-1,Y+RR+1|0);

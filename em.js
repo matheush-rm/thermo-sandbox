@@ -9,7 +9,7 @@
 //  Magnético: Biot–Savart (correntes no plano → Bz) + dipolos (ímãs, ferro induzido → Bx,By,Bz),
 //  convolução por FFT em grade 4× mais grossa. Força em ferromagnéticos soltos: f = |M|·∇|B|.
 // =====================================================================
-const EPS0=8.854e-12,KM=1e-7,MU0=4e-7*Math.PI,VOL=DX*DX*DX,SIGPL=1e4,DT_E=0.02,DT_F=2e-4,TMAX=30000,ITER=10,EST=2; // EST: solução elétrica a cada 2 passos (dt dobrado; implícito → estável)
+const EPS0=8.854e-12,KM=1e-7,MU0=4e-7*Math.PI,VOL=DX*DX*DX,SIGPL=1e4,DT_E=0.02,DT_F=2e-4,TMAX=30000,EST=2,EST_CALM=4; // EST: solução elétrica a cada 2 passos (dt dobrado; implícito → estável); 4 sem plasma, tempestade nem gerador
 const Vf=new Float64Array(N),aR=new Float64Array(N),aD=new Float64Array(N),eR=new Float64Array(N),eD=new Float64Array(N),
   sR=new Float64Array(N),sD=new Float64Array(N),dg=new Float64Array(N),sgE=new Float64Array(N),tmpG=new Float64Array(N);
 const IxC=new Float32Array(N),IyC=new Float32Array(N),ionL=new Float32Array(N),fixV=new Uint8Array(N),dom=new Uint8Array(N);
@@ -87,14 +87,28 @@ function coilBuild(){
 function coilInfo(i){const k=coilOf[i];if(k<0)return null;return coils[k];}
 
 // ---------- coeficientes ----------
-function elecCoef(dt){
-  chgAny=false;let live=storm||genOn;const vp=Vsrc/2;hasSrc=genOn; // fem do gerador (mech.js) é fonte
-  srcReal=false;for(let i=0;i<N;i++){const sr=srcA[mat[i]];if(sr&&sr!==3&&dom[i]){hasSrc=true;srcReal=true;break;}}
-  // σ do plasma limitado a κ·ε0/dt (τ=ε/σ ≪ dt: o canal continua praticamente equipotencial, a transferência
-  // de carga/energia é a mesma, e o sistema fica bem condicionado). ⚠️ assumido: com fonte ideal o arco fica
-  // limitado a ~MΩ (faz o papel da impedância interna da fonte)
-  const spl=Math.min(SIGPL,1e4*EPS0/dt);
-  for(let i=0;i<N;i++){
+// Bloco (sim.js: BL) só de ar/parede, sem plasma nem gás a > 4000 K, borda inclusa: coeficientes não mudam entre passos.
+// eqOk = coeficientes guardados valem; eqSig identifica a posição das paredes. σ do ar é desprezível: dt não importa.
+function blkEnd(i){const x=i%W;return i-x+Math.min(W-1,x|BSZ-1);} // última célula da linha dentro do bloco
+const eqNow=new Uint8Array(BN),eqOk=new Uint8Array(BN),eqSig=new Float64Array(BN);
+const K_EQS=parKernel((lo,hi,ci)=>{
+  const tkN=PARG[0];let q=0;
+  for(let by=lo,b=lo*BW;by<hi;by++)for(let bx=0;bx<BW;bx++,b++){
+    const xa=Math.max(0,(bx<<BSH)-1),ya=Math.max(0,(by<<BSH)-1),xb=Math.min(W-1,(bx+1)<<BSH),yb=Math.min(H-1,(by+1)<<BSH);
+    let ok=!tkN,sg=0;
+    for(let y=ya;y<=yb&&ok;y++)for(let i=y*W+xa,e=y*W+xb;i<=e;i++){const m=mat[i];
+      if(m!==AR){if(m!==PAREDE){ok=false;break;}sg+=i+1;}
+      if(ion[i]!==0||T[i]>4000){ok=false;break;}
+      if(chg[i]>1e-13||chg[i]<-1e-13)q=1;}
+    eqNow[b]=ok?1:0;if(!ok||sg!==eqSig[b])eqOk[b]=0;eqSig[b]=ok?sg:-1;
+  }
+  PRES[ci*8]=q;
+});
+function eqScan(){PARG[0]=tkN;par(K_EQS,BH);if(parMax(0))chgAny=true;}
+const K_CF1=parKernel((lo,hi,ci)=>{
+  const spl=PARG[0],vp=PARG[1];let live=false,chgAny=false;
+  for(let i=lo*W;i<hi*W;i++){
+    if(eqOk[BL[i]]){i=blkEnd(i);continue;}
     const m=mat[i];let s=xp[i]>=0?SIG_CU:sigA[m]; // terminal de bobina: contato de cobre com o fio
     if(alA[m]){const f=1+alA[m]*(T[i]-293.15);s/=f>.05?f:.05;}
     let io=ion[i];
@@ -105,10 +119,14 @@ function elecCoef(dt){
     if(sr&&dom[i]){fixV[i]=1;Vf[i]=sr===1?vp:sr===2?-vp:0;if(sr!==3)live=true;}else fixV[i]=0;
     if(chg[i]>1e-13||chg[i]<-1e-13){live=true;chgAny=true;}
   }
-  if(!live) return false;
+  PRES[ci*8]=live?1:0;PRES[ci*8+1]=chgAny?1:0;
+});
+const K_CF2=parKernel((lo,hi)=>{
+  const dt=PARG[2],tkN=PARG[3];
   const h=DX;
-  for(let y=1;y<H-1;y++){const row=y*W;
-    for(let x=1;x<W-1;x++){const i=row+x,ei=epsA[mat[i]]*EPS0,si=sgE[i];
+  for(let y=lo+1;y<=hi;y++){const row=y*W;
+    for(let x=1;x<W-1;x++){const i=row+x;if(eqOk[BL[i]]){x|=BSZ-1;continue;}
+      const ei=epsA[mat[i]]*EPS0,si=sgE[i];
       if(x<W-2){const j=i+1,ej=epsA[mat[j]]*EPS0,sj=sgE[j],e=2*h*ei*ej/(ei+ej);let s=si+sj>0?2*h*si*sj/(si+sj):0;
         if(s&&((xp[i]>=0&&!LEADM[mat[j]])||(xp[j]>=0&&!LEADM[mat[i]])))s=0; // terminal da bobina: esmalte isola de tudo exceto do fio
         if(s&&tkN&&(tkM[i]||tkM[j]))s=0; // telecinese: sem condução no campo nem pela borda (carga presa congelada)
@@ -119,7 +137,23 @@ function elecCoef(dt){
         eD[i]=e;sD[i]=s;aD[i]=e+s*dt;}
       else{eD[i]=2*h*ei;sD[i]=2*h*si;aD[i]=eD[i]+sD[i]*dt;} // piso = terra (V=0)
     }}
-  for(let y=1;y<H-1;y++){const row=y*W;for(let x=1;x<W-1;x++){const i=row+x;dg[i]=aR[i-1]+aR[i]+aD[i-W]+aD[i];}}
+});
+const K_CF3=parKernel((lo,hi)=>{
+  for(let y=lo+1;y<=hi;y++){const row=y*W;for(let x=1;x<W-1;x++){const i=row+x;if(eqOk[BL[i]]){x|=BSZ-1;continue;}dg[i]=aR[i-1]+aR[i]+aD[i-W]+aD[i];}}
+});
+function elecCoef(dt){
+  chgAny=false;let live=storm||genOn;const vp=Vsrc/2;hasSrc=genOn; // fem do gerador (mech.js) é fonte
+  srcReal=false;for(let i=0;i<N;i++){const sr=srcA[mat[i]];if(sr&&sr!==3&&dom[i]){hasSrc=true;srcReal=true;break;}}
+  // σ do plasma limitado a κ·ε0/dt (τ=ε/σ ≪ dt: o canal continua praticamente equipotencial, a transferência
+  // de carga/energia é a mesma, e o sistema fica bem condicionado). ⚠️ assumido: com fonte ideal o arco fica
+  // limitado a ~MΩ (faz o papel da impedância interna da fonte)
+  const spl=Math.min(SIGPL,1e4*EPS0/dt);
+  eqScan();if(chgAny)live=true;
+  PARG[0]=spl;PARG[1]=vp;PARG[2]=dt;PARG[3]=tkN;
+  par(K_CF1,H);if(parMax(0))live=true;if(parMax(1))chgAny=true;
+  if(!live) return false;
+  par(K_CF2,H-2);par(K_CF3,H-2);
+  eqOk.set(eqNow);
   for(const r of coilReps){xa[r]=xs[r]*dt;dg[r]+=xa[r];} // ramo da bobina entre os dois terminais
   return true;
 }
@@ -137,6 +171,7 @@ function label(){
     const lab=labA[L],ord=ordA[L],S=cS[L],E=cE[L],An=cAn[L],th=LTH[L];
     lab.fill(-1);let nc=0,pos=0;
     for(let i=W;i<N-W;i++){
+      if(eqOk[BL[i]]){i=blkEnd(i);continue;}
       if(!dom[i]||lab[i]>=0||sgE[i]<th) continue;
       const st=pos;ord[pos++]=i;lab[i]=nc;let an=fixV[i],hd=st,hi=0,pl=0,tg=0,tp=0,tn=0; // tg/tp/tn: toca terra / polo + / polo −
       while(hd<pos){const a=ord[hd++];if(a>=(H-2)*W)an=1; // toca o piso = aterrado
@@ -178,10 +213,11 @@ function aggCorrect(){
     }
   }
 }
-// ---------- SOR vermelho-preto ----------
+// ---------- relaxação vermelho-preto ----------
 // Frente de onda: a meia-varredura t roda na linha y logo depois da t−1 na linha y+1. Mesmo resultado das varreduras
 // separadas, mas ~2n linhas ficam no cache em vez de reler a grade inteira da memória a cada varredura.
-const SOR_W=1.85,sId=new Float64Array(N); // ω/diagonal; 0 = potencial fixo (fonte, corpo flutuante) ou terminal de bobina
+// ω = 1 (Gauss–Seidel): poucas varreduras com ω alto passam do ponto e criam campo acima do da fonte → arco falso.
+const sId=new Float64Array(N); // 1/diagonal; 0 = potencial fixo (fonte, corpo flutuante) ou terminal de bobina
 function sorRow(y,c){
   const e=y*W+W-1;
   for(let i=y*W+1+((y+c)&1);i<e;i+=2){const q=sId[i];if(q===0)continue;const v=Vf[i];
@@ -189,17 +225,112 @@ function sorRow(y,c){
 }
 function sorCoil(){ // terminais: ligação extra com o outro lado da bobina
   for(const i of coilReps){if(fixV[i]||flt[i])continue;const p=xp[i];
-    const v=(chg[i]+aR[i-1]*Vf[i-1]+aR[i]*Vf[i+1]+aD[i-W]*Vf[i-W]+aD[i]*Vf[i+W]+(p>=0?xa[i]*Vf[p]:0))/dg[i];Vf[i]+=SOR_W*(v-Vf[i]);}
+    const v=(chg[i]+aR[i-1]*Vf[i-1]+aR[i]*Vf[i+1]+aD[i-W]*Vf[i-W]+aD[i]*Vf[i+W]+(p>=0?xa[i]*Vf[p]:0))/dg[i];Vf[i]=v;}
 }
 function sorRun(n){
   if(coilReps.length){for(let k=0;k<n;k++){for(let c=0;c<2;c++)for(let y=1;y<H-1;y++)sorRow(y,c);sorCoil();}return;}
   const S=2*n;
   for(let s=1;s<H-2+S;s++){const t1=Math.min(S-1,s-1);for(let t=Math.max(0,s-H+2);t<=t1;t++)sorRow(s-t,t&1);}
 }
-function sor(n){
-  for(let y=1;y<H-1;y++)for(let i=y*W+1,e=y*W+W-1;i<e;i++)sId[i]=fixV[i]||flt[i]||xp[i]>=0?0:SOR_W/dg[i];
-  const a=(n>>1)+1; // aggCorrect no meio e no fim
-  if(a<n){sorRun(a);aggCorrect();sorRun(n-a);}else sorRun(n);
+function sorPrep(){for(let y=1;y<H-1;y++)for(let i=y*W+1,e=y*W+W-1;i<e;i++)sId[i]=fixV[i]||flt[i]||xp[i]>=0?0:1/dg[i];}
+// ---------- multigrid no ar e nos dielétricos ----------
+// Condutores (labA), fontes e corpos flutuantes entram como potencial fixo (contraste σ·dt/ε ~10¹⁷); quem os resolve são
+// aggCorrect, dpcg e as varreduras finais. Agregação 2×2, ligação grossa = ½·Σ finas. A correção de cada nível é escalada pelo
+// passo ótimo α = r·e/e·Ae: a energia do erro nunca aumenta (sem isso, dielétrico de alto contraste passava do ponto → arco falso).
+// Borda de zeros em todo nível (células internas 1..w−2): os laços não testam limites.
+const MG_DF=.7,MG_TOL=.02,MG_MAX=6,MG_TOL0=1e-4,MG_MAX0=40,MGL=[];
+for(let w=W,h=H;;){const n=w*h,f=MGL.length===0;
+  MGL.push({w,h,n,aR:f?aR:new Float64Array(n),aD:f?aD:new Float64Array(n),x:f?Vf:new Float64Array(n),b:f?chg:new Float64Array(n),ex:new Float64Array(n),id:new Float64Array(n)});
+  if(Math.min(w,h)<=6)break;w=((w-1)>>1)+2;h=((h-1)>>1)+2;}
+let mgKey=0,srcKey=0;
+const K_MP0=parKernel((lo,hi,ci)=>{const lab=labA[0],id=MGL[0].id;let key=0;
+  for(let y=lo+1;y<=hi;y++)for(let i=y*W+1,e=y*W+W-1;i<e;i++){
+    if(fixV[i]||flt[i]||lab[i]>=0){id[i]=0;continue;}
+    const d=dg[i];id[i]=1/d;key+=d*((Math.imul(i,2654435761)>>>12&65535)+1);}
+  PRES[ci*8]=key;});
+const K_MP1=parKernel((lo,hi)=>{const L=PARG[0],F=MGL[L-1],C=MGL[L],w=F.w,h=F.h,cw=C.w,R=F.aR,D=F.aD,id=F.id,ex=F.ex,cR=C.aR,cD=C.aD,cx=C.ex; // por linha grossa
+  for(let Y=lo+1;Y<=hi;Y++){const cr=Y*cw;cR.fill(0,cr,cr+cw);cD.fill(0,cr,cr+cw);cx.fill(0,cr,cr+cw);
+    for(let y=2*Y-1;y<=2*Y&&y<h-1;y++){const oy=!(y&1);
+      for(let x=1;x<w-1;x++){const i=y*w+x;if(id[i]===0)continue;
+        const c=cr+((x+1)>>1);let e=L>1?ex[i]:0;
+        if(id[i-1]===0)e+=R[i-1];if(id[i-w]===0)e+=D[i-w];
+        if(id[i+1]===0)e+=R[i];else if(!(x&1))cR[c]+=.5*R[i];
+        if(id[i+w]===0)e+=D[i];else if(oy)cD[c]+=.5*D[i];
+        cx[c]+=MG_DF*e;}}}});
+const K_MP2=parKernel((lo,hi)=>{const C=MGL[PARG[0]],cw=C.w,cR=C.aR,cD=C.aD,cx=C.ex,ci=C.id;
+  for(let y=lo+1;y<=hi;y++)for(let x=1;x<cw-1;x++){const c=y*cw+x,d=cx[c]+cR[c-1]+cR[c]+cD[c-cw]+cD[c];ci[c]=d>0?1/d:0;}});
+function mgPrep(){ // nível fino: id = 1/diagonal (0 = potencial fixo); grades grossas só se a estrutura mudou
+  par(K_MP0,H-2);const key=1+parSum(0);
+  if(key===mgKey)return;mgKey=key;
+  for(let L=1;L<MGL.length;L++){PARG[0]=L;const n=MGL[L].h-2;
+    if(L<=MG_PAR){par(K_MP1,n);par(K_MP2,n);}else{PK[K_MP1](0,n,0);PK[K_MP2](0,n,0);}}
+}
+function mgRow(G,y,k){const {w,aR:R,aD:D,x:V,b,id}=G,e=y*w+w-1; // Gauss–Seidel de uma cor numa linha
+  for(let i=y*w+1+((y+k)&1);i<e;i+=2){const q=id[i];if(q!==0)V[i]=q*(b[i]+R[i-1]*V[i-1]+R[i]*V[i+1]+D[i-w]*V[i-w]+D[i]*V[i+w]);}}
+function mgRes(G,C,y){const {w,aR:R,aD:D,x:V,b,id}=G,cb=C.b,cr=((y+1)>>1)*C.w,o=y*w; // após a varredura o resíduo das pretas é zero: só vermelhas
+  for(let x=1+(y&1);x<w-1;x+=2){const i=o+x,q=id[i];
+    if(q!==0)cb[cr+((x+1)>>1)]+=b[i]+R[i-1]*V[i-1]+R[i]*V[i+1]+D[i-w]*V[i-w]+D[i]*V[i+w]-V[i]/q;}}
+function mgAdd(G,C,y,al){const {w,x:V,id}=G,cv=C.x,cr=((y+1)>>1)*C.w,o=y*w;
+  for(let x=1;x<w-1;x++)if(id[o+x]!==0)V[o+x]+=al*cv[cr+((x+1)>>1)];}
+const MG_PAR=2; // níveis 0..1 do ciclo (e grades 1..2 na montagem) em paralelo; os menores não pagam a sincronização
+// Cada fatia (linhas grossas) faz a frente de onda no seu interior numa leitura só da memória; as linhas de borda, que dependem da
+// fatia vizinha, ficam para depois da barreira. Mesma ordem de dependências do ciclo serial → mesmo resultado.
+const mgREnd=(hi,e)=>e===2*hi+1?2*hi-1:2*hi-3; // 1ª linha cujo resíduo depende da borda da fatia (sempre em linha grossa inteira)
+const K_DN0=parKernel((lo,hi)=>{const G=MGL[PARG[0]],C=MGL[PARG[0]+1],a=2*lo+1,e=Math.min(2*hi+1,G.h-1),r=mgREnd(hi,e); // vermelhas, pretas e resíduo do interior
+  C.b.fill(0,(lo+1)*C.w,(hi+1)*C.w);
+  for(let y=a;y<e+2;y++){if(y<e)mgRow(G,y,0);if(y-1>a&&y-1<e-1)mgRow(G,y-1,1);if(y-2>=a+2&&y-2<r)mgRes(G,C,y-2);}});
+const K_DN1=parKernel((lo,hi)=>{const G=MGL[PARG[0]],a=2*lo+1,e=Math.min(2*hi+1,G.h-1);mgRow(G,a,1);mgRow(G,e-1,1);});
+const K_DN2=parKernel((lo,hi)=>{const G=MGL[PARG[0]],C=MGL[PARG[0]+1],a=2*lo+1,e=Math.min(2*hi+1,G.h-1);mgRes(G,C,a);mgRes(G,C,a+1);for(let y=mgREnd(hi,e);y<e;y++)mgRes(G,C,y);});
+const K_UP0=parKernel((lo,hi)=>{const G=MGL[PARG[0]],C=MGL[PARG[0]+1],a=2*lo+1,e=Math.min(2*hi+1,G.h-1); // correção, vermelhas e pretas do interior
+  for(let y=a;y<e+2;y++){if(y<e)mgAdd(G,C,y,PARG[2]);if(y-1>a&&y-1<e-1)mgRow(G,y-1,0);if(y-2>a+1&&y-2<e-2)mgRow(G,y-2,1);}});
+const K_UP1=parKernel((lo,hi)=>{const G=MGL[PARG[0]],a=2*lo+1,e=Math.min(2*hi+1,G.h-1);mgRow(G,a,0);mgRow(G,e-1,0);});
+const K_UP2=parKernel((lo,hi)=>{const G=MGL[PARG[0]],a=2*lo+1,e=Math.min(2*hi+1,G.h-1);mgRow(G,a,1);mgRow(G,a+1,1);mgRow(G,e-2,1);mgRow(G,e-1,1);});
+function mgCycle(L){ // devolve a queda de energia da correção grossa
+  const G=MGL[L],h=G.h;
+  if(L===MGL.length-1){for(let k=0;k<24;k++)for(let y=1;y<h-1;y++)mgRow(G,y,k);return 0;}
+  const C=MGL[L+1],cw=C.w,ch=C.h,cb=C.b,cv=C.x;
+  cb.fill(0);cv.fill(0);
+  // frente de onda: vermelhas na linha y, pretas em y−1, resíduo em y−2 (uma leitura da grade em vez de três)
+  const pr=self.__parN&&L<MG_PAR&&ch>5*PAR_NC;
+  if(pr){PARG[0]=L;par(K_DN0,ch-2);par(K_DN1,ch-2);par(K_DN2,ch-2);}
+  else for(let y=1;y<h+1;y++){if(y<h-1)mgRow(G,y,0);if(y>1&&y<h)mgRow(G,y-1,1);if(y>2)mgRes(G,C,y-2);}
+  mgCycle(L+1);
+  // r·e e e·Ae do nível fino saem da grade grossa (prolongação constante por agregado)
+  let re=0,ea=0;const cR=C.aR,cD=C.aD,cx=C.ex;
+  for(let y=1;y<ch-1;y++)for(let c=y*cw+1,e=y*cw+cw-1;c<e;c++){const v=cv[c];if(cb[c]!==0)re+=cb[c]*v;
+    const p=v-cv[c+1],q=v-cv[c+cw];ea+=2*(cR[c]*p*p+cD[c]*q*q)+cx[c]*v*v/MG_DF;}
+  if(!(ea>0)||!(re>0))return 0;
+  const al=re/ea;
+  if(pr){PARG[0]=L;PARG[2]=al;par(K_UP0,ch-2);par(K_UP1,ch-2);par(K_UP2,ch-2);}
+  else for(let y=1;y<h+1;y++){if(y<h-1)mgAdd(G,C,y,al);if(y>1&&y<h)mgRow(G,y-1,0);if(y>2)mgRow(G,y-2,1);}
+  return al*re;
+}
+function elecSolve(genOnly){
+  sorPrep();
+  if(genOnly){sorRun(2);aggCorrect();dpcg(-60,1e-9);return;}
+  // 1 ciclo em regime. Fonte ou tensão nova: converge de verdade (campo mal resolvido junto a um eletrodo abriria arco falso)
+  mgPrep();
+  let sk=Vsrc,vr=vScale;for(let i=0;i<N;i++)if(fixV[i]){sk+=(i+1)*(srcA[mat[i]]+1);if(srcA[mat[i]]!==3&&Vsrc/2>vr)vr=Vsrc/2;}
+  const cold=sk!==srcKey||!elecWarm,tol=(cold?MG_TOL0:MG_TOL)*EPS0*DX*vr*vr;srcKey=sk;elecWarm=true;
+  // condutores antes do ar: o ar tem de terminar coerente com o potencial final deles (senão sobra campo falso nas pontas)
+  for(let o=cold?2:1;o>0;o--){
+    dpcg(-60,1e-9);
+    for(let k=cold?MG_MAX0:MG_MAX;k>0;k--){const d=mgCycle(0);aggCorrect();if(d<tol)break;}
+  }
+  if(coilReps.length){sorRun(2);aggCorrect();} // bobinas acoplam corpos distintos
+}
+// Sub-passo do líder (0,2 ms): só muda em volta do canal. Varre a caixa das células ionizadas + margem.
+const SOR_MG=24;
+function sorNear(n){
+  let x0=W,x1=0,y0=H,y1=0;
+  for(let i=W;i<N-W;i++)if(ion[i]>0){const x=i%W,y=i/W|0;if(x<x0)x0=x;if(x>x1)x1=x;if(y<y0)y0=y;if(y>y1)y1=y;}
+  if(x1<x0)return;
+  x0=Math.max(1,x0-SOR_MG);x1=Math.min(W-2,x1+SOR_MG);y0=Math.max(1,y0-SOR_MG);y1=Math.min(H-2,y1+SOR_MG);
+  for(let y=y0;y<=y1;y++)for(let i=y*W+x0;i<=y*W+x1;i++)sId[i]=fixV[i]||flt[i]||xp[i]>=0?0:1/dg[i];
+  for(let t=0;t<2*n;t++)for(let y=y0;y<=y1;y++){const e=y*W+x1;
+    for(let i=y*W+x0+((x0+y+1+t)&1);i<=e;i+=2){const q=sId[i];if(q===0)continue;const v=Vf[i];
+      Vf[i]=v+q*(chg[i]+aR[i-1]*Vf[i-1]+aR[i]*Vf[i+1]+aD[i-W]*Vf[i-W]+aD[i]*Vf[i+W]-dg[i]*v);}}
+  if(coilReps.length)sorCoil();
   aggCorrect();
 }
 // ---------- PCG deflacionado nas células condutoras (Jacobi + deflação por corpo condutor) ----------
@@ -265,7 +396,7 @@ function fieldU(){let u=0;
     if(x<W-2){d=v-Vf[i+1];u+=eR[i]*d*d;}d=v-(y<H-2?Vf[i+W]:0);u+=eD[i]*d*d;}}
   return .5*u;}
 function fluxJ(dt){
-  const U=fieldU();
+  const U=hasSrc?0:fieldU(); // só limita energia sem fonte
   const p0=ePl,e0=eJoule,E=flux(dt);let sc=1;
   if(!(E<1e15)){jb.fill(0);Uprev=U;return 0;} // overflow numérico: descarta o passo (o guarda de V reinicia o solver)
   if(!hasSrc){const av=Math.max(0,Uprev-U)+1e-9;if(E>av)sc=av/E;}
@@ -282,7 +413,8 @@ function fluxJ(dt){
 function flux(dt){
   IxC.fill(0);IyC.fill(0);let E=0;
   for(let y=1;y<H-1;y++){const row=y*W;
-    for(let x=1;x<W-1;x++){const i=row+x,fi=fixV[i];
+    for(let x=1;x<W-1;x++){const i=row+x;if(eqOk[BL[i]]){x|=BSZ-1;continue;} // ar limpo: sem corrente
+      const fi=fixV[i];
       if(x<W-2){const s=sR[i];if(s>1e-16){const j=i+1,dv=Vf[i]-Vf[j],I=s*dv;
         if(I>1e-12||I<-1e-12){const dq=I*dt,fj=fixV[j];if(!fi)chg[i]-=dq;if(!fj)chg[j]+=dq;IxC[i]+=I*.5;IxC[j]+=I*.5;
           const e=I*dv*dt;if(e>1e-6){if(!fi)joule(i,e*.5);if(!fj)joule(j,e*.5);E+=e;if(ionL[i]>.1||ionL[j]>.1)ePl+=e;}}}}
@@ -357,24 +489,24 @@ function breakdown(){
   if(ni){let u=rnd()*ti,k=0;for(;k<ni-1;k++){u-=cdW[k];if(u<=0)break;}ion[cdI[k]]=1;return 1;}
   return 0;
 }
-let eCnt=0;
+let eCnt=0,eHot=true,elecWarm=false;
 function elecStep(){
-  if(++eCnt<EST)return;eCnt=0;const dt=DT_E*EST;
+  if(++eCnt<EST||(eCnt<EST_CALM&&!eHot))return;const dt=DT_E*eCnt;eCnt=0;
   coilBuild();genEmf(dt);
   if(!elecCoef(dt)){
     if(izOn){IzC.fill(0);izOn=false;}for(const C of coils)C.I=0;
     if(elecLive){Vf.fill(0);IxC.fill(0);IyC.fill(0);ionL.fill(0);elecLive=false;iMax=0;}
     return;
   }
-  elecLive=true;
+  if(!elecLive)elecWarm=false;elecLive=true;
   // só a fem induzida move cargas (sem fonte, sem carga livre, sem plasma): basta resolver os condutores (PCG);
   // o potencial no ar quase não muda nada num laço fechado → SOR curto na grade toda
   const genOnly=genOn&&!srcReal&&!storm&&!chgAny&&!ionAny();
-  label();genUnfloat();genChg(1,dt);sor(genOnly?2:ITER);dpcg(-60,1e-9);if(!genOnly)sor(3);genChg(-1,dt);fluxJ(dt);genForce(); // SOR de novo: dielétricos acompanham o novo potencial dos condutores
+  label();genUnfloat();genChg(1,dt);elecSolve(genOnly);genChg(-1,dt);fluxJ(dt);genForce();
  smoothChg();
   // líder escalonado: sub-passos rápidos enquanto houver ruptura nova
-  let nb=breakdown(),k=0;
-  while(nb>0&&k<2){elecCoef(DT_F);label();sor(2);dpcg(-30,1e-9,true);sor(2);fluxJ(DT_F);smoothChg();nb=breakdown();k++;}
+  let nb=breakdown(),k=0;const nbT=nb;
+  while(nb>0&&k<2){elecCoef(DT_F);label();sorNear(3);dpcg(-30,1e-9,true);sorNear(3);fluxJ(DT_F);smoothChg();nb=breakdown();k++;}
   // recombinação do plasma (τ≈50 ms) e resfriamento radiativo do canal
   const grow=nb>0; // líder ainda avançando: canal mantém-se ionizado até completar
   if(!grow)flashN=0;
@@ -388,6 +520,7 @@ function elecStep(){
   }
   if(!(vm<1e10)){Vf.fill(0);chg.fill(0);vm=0;im=0;console.warn('solver elétrico reiniciado');} // proteção numérica
   vScale+=((vm>1?vm:1)-vScale)*(vm>vScale?.5:.05);iMax=im;
+  eHot=storm||genOn||nbT>0||ionAny();
 }
 
 // =====================================================================

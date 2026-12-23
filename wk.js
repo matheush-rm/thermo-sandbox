@@ -26,6 +26,12 @@ self.onmessage=async({data:m})=>{
   if(m.t==='init')try{
     ctl=m.ctl;
     for(const id of m.ids)if(!(id in self))self[id]=D; // elementos com id viram globais no navegador (acesso nomeado)
+    // ajudantes de par.js primeiro: carregar os scripts reescreve a memória compartilhada, e a carga abaixo refaz a cena.
+    // Quem não ficar pronto a tempo é encerrado (não pode escrever depois).
+    if(!m.helper){const n=Math.min(3,(navigator.hardwareConcurrency>>1)-1),hs=[],u=new URLSearchParams(location.search);u.delete('cenario'); // ajudante não monta cena
+      for(let k=0;k<n;k++)hs.push(new Promise(ok=>{const h=new Worker('wk.js?'+u),end=v=>{clearTimeout(t);if(!v)h.terminate();ok(v?1:0);},t=setTimeout(end,5000,0);
+        h.onerror=()=>end(0);h.onmessage=({data:r})=>end(r.t==='pronto'&&!r.miss);h.postMessage({t:'init',helper:true,reg:m.reg,ids:m.ids,files:m.files,ctl:m.ctl});}));
+      self.__parN=(await Promise.all(hs)).reduce((a,b)=>a+b,0);}
     self.__wkReg=m.reg;importScripts('boot.js');
     const names=[];
     for(const f of m.files){
@@ -33,6 +39,7 @@ self.onmessage=async({data:m})=>{
       for(const mm of src.matchAll(/(?:^|;)(let|const) /gm)) names.push(...declNames(src,mm.index+mm[0].length));
     }
     importScripts(...m.files);__shareEnd();
+    if(m.helper){postMessage({t:'pronto',miss:(self.__wkMiss||[]).length});parLoop();return;}
     const ids=[...new Set(names)].filter(n=>{if(!/^[A-Za-z_$][\w$]*$/.test(n))return false;try{new Function('return '+n)();return true;}catch(e){return false;}}); // só globais reais (descarta locais de one-liners)
     G=new Function('const o={};'+ids.map(n=>`try{o.${n}=${n};}catch(e){}`).join('')+'return o;');
     const G1=new Function('n','try{return eval(n);}catch(e){}');

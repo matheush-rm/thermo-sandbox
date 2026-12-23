@@ -585,8 +585,8 @@ function genForce(){for(const C of coils){if(!C.gb||!C.I)continue;const I=C.I,g=
 // os dois êmbolos, escape pelas pontas) → janelas para as duas pontas do cilindro → pistão + haste (guia) → cruzeta
 // → biela (fundo) → manivela no volante (eixo); excêntrico no volante → barra do excêntrico (fundo) → haste da válvula.
 // Volante leva um ímã: passa por uma bobina ligada a uma carga de nicromo (gerador).
-function mkBody(f,layer){for(let y=1;y<H-1;y++)for(let x=1;x<W-1;x++)if(f(x,y)&&!bod[y*W+x])mMark[y*W+x]=1;mNoMerge=true;mechBuild(layer);mNoMerge=false;return bodies[bodies.length-1];}
-function jAdd(t,A,B,cx,cy){const wx=cx*DX,wy=cy*DX;
+function mkBody(f,layer){for(let y=1;y<H-1;y++)for(let x=1;x<W-1;x++)if(f(x-PX,y-PY)&&!bod[y*W+x])mMark[y*W+x]=1;mNoMerge=true;mechBuild(typeof layer==='function'?(x,y)=>layer(x-PX,y-PY):layer);mNoMerge=false;return bodies[bodies.length-1];}
+function jAdd(t,A,B,cx,cy){const wx=(cx+PX)*DX,wy=(cy+PY)*DX;
   if(t==='eixo')joints.push({t,a:A.id,b:0,la:w2l(A,wx,wy),wx,wy});
   else joints.push({t,a:A.id,b:B.id,la:w2l(A,wx,wy),lb:w2l(B,wx,wy),ref:A.th-B.th});grpDirty=true;}
 function jGuia(A,ux,uy){joints.push({t:'guia',a:A.id,b:0,ux,uy,th0:A.th,x0:A.X,y0:A.Y,la:[A.cx,A.cy]});grpDirty=true;}
@@ -595,6 +595,7 @@ function lineCells(x0,y0,x1,y1,th,f){const n=Math.ceil(Math.hypot(x1-x0,y1-y0)*2
 let ECC_A=-Math.PI/3; // ângulo do excêntrico em relação à manivela (avanço 30° além dos 90°)
 PRESETS.steam=function(){
   clearAll();setLid(false);
+  const at=(x,y)=>(y+PY)*W+x+PX; // célula a partir da coordenada do cenário (sim.js: PX, PY)
   const B=(x0,y0,x1,y1,m,t)=>rectM(x0,y0,x1,y1,m,t);
   // --- caldeira ---
   B(8,118,46,197,ACO);B(10,120,44,195,VAPOR,373.15);B(10,133,44,192,AGUA,372);B(10,193,44,195,RESIST);
@@ -618,9 +619,9 @@ PRESETS.steam=function(){
   B(124,102,FX-CR,103,ACO);const biela=mkBody((x,y)=>x>=124&&x<=FX-CR&&y>=102&&y<=103,1);
   const ea=Math.PI+ECC_A,ex=FX+ER*Math.cos(ea),ey=FY+ER*Math.sin(ea);
   const vd=Math.round(ER*Math.cos(ea)); // válvula já deslocada pelo excêntrico (centro = excêntrico na vertical)
-  const ecs=new Set();lineCells(120.5+vd,87.5,ex,ey,2,(x,y)=>{ecs.add(y*W+x);});
+  const ecs=new Set();lineCells(120.5+vd,87.5,ex,ey,2,(x,y)=>{ecs.add(at(x,y));});
   for(const i of ecs)if(kind[mat[i]]===GAS)setCell(i,ACO,T0A[ACO]);
-  const ecc=mkBody((x,y)=>ecs.has(y*W+x)&&mat[y*W+x]===ACO,1);
+  const ecc=mkBody((x,y)=>ecs.has(at(x,y))&&mat[at(x,y)]===ACO,1);
   // --- bomba de alimentação (repõe a água que sai como vapor) ---
   // êmbolo preso à haste do pistão (curso 20); válvula = 3º êmbolo na haste da válvula de distribuição (90° defasada):
   // pistão indo à direita (câmara cresce, aspira) → câmara ligada ao tanque; voltando → ligada à caldeira.
@@ -633,24 +634,24 @@ PRESETS.steam=function(){
   B(15,70,117,70,AR);B(15,70,15,119,AR);B(117,70,117,86,AR);
   B(119,91,124,95,ACO);B(103,96,124,98,ACO);B(103,99,139,101,ACO);B(104,100,139,100,AR); // janela → câmara; cilindro da bomba (aberto à direita = respiro)
   B(121,88,122,97,AGUA,293.15);B(104,97,122,97,AGUA,293.15);B(104,98,104,100,AGUA,293.15);B(105,100,105,100,AGUA,293.15);
-  for(let y=FY-FR;y<=FY+FR;y++)for(let x=FX-FR;x<=FX+FR;x++)if(inF(x,y))setCell(y*W+x,ACO,T0A[ACO]);
+  for(let y=FY-FR;y<=FY+FR;y++)for(let x=FX-FR;x<=FX+FR;x++)if(inF(x,y))setCell(at(x,y),ACO,T0A[ACO]);
   magRect(FX-2,FY-FR+2,FX+1,FY+FR-3,1);
   const vol=mkBody(inF,0);
   // pistão + haste (corpo único)
   // hastes no fundo: em 2D uma haste na frente cortaria o cilindro/caixa em 2 metades; o fundo atravessa a parede (gaxeta)
   // (células da haste dentro da parede ficam de fora: a peça não precisa ser contínua)
-  const rodS=new Set();for(let y=102;y<=103;y++)for(let x=72;x<=123;x++)if(kind[mat[y*W+x]]===GAS)rodS.add(y*W+x); // não fura paredes/tubos
-  const pisF=(x,y)=>(x>=68&&x<=71&&y>=96&&y<=109)||(y===100&&x>=106&&x<=108),rodF=(x,y)=>rodS.has(y*W+x); // + êmbolo da bomba
+  const rodS=new Set();for(let y=102;y<=103;y++)for(let x=72;x<=123;x++)if(kind[mat[at(x,y)]]===GAS)rodS.add(at(x,y)); // não fura paredes/tubos
+  const pisF=(x,y)=>(x>=68&&x<=71&&y>=96&&y<=109)||(y===100&&x>=106&&x<=108),rodF=(x,y)=>rodS.has(at(x,y)); // + êmbolo da bomba
   B(68,96,71,109,ACO);B(106,100,108,100,ACO);for(const i of rodS)setCell(i,ACO,T0A[ACO]);
   const pis=mkBody((x,y)=>pisF(x,y)||rodF(x,y),(x,y)=>rodF(x,y)?1:0);
   // válvula: 2 êmbolos + ligação + haste
   const landF=(x,y)=>(y>=85&&y<=89&&((x>=63+vd&&x<=65+vd)||(x>=96+vd&&x<=98+vd)))||(y===87&&x===123+vd);
-  const stS=new Set();for(let x=66+vd;x<=122+vd;x++)if(kind[mat[87*W+x]]===GAS&&!landF(x,87))stS.add(87*W+x); // haste não fura paredes
-  const stemF=(x,y)=>stS.has(y*W+x);
+  const stS=new Set();for(let x=66+vd;x<=122+vd;x++)if(kind[mat[at(x,87)]]===GAS&&!landF(x,87))stS.add(at(x,87)); // haste não fura paredes
+  const stemF=(x,y)=>stS.has(at(x,y));
   B(63+vd,85,65+vd,89,ACO);B(96+vd,85,98+vd,89,ACO);B(123+vd,87,123+vd,87,ACO);for(const i of stS)setCell(i,ACO,T0A[ACO]);
   const val=mkBody((x,y)=>landF(x,y)||stemF(x,y),(x,y)=>stemF(x,y)?1:0);
   // juntas
-  jAdd('eixo',vol,null,vol.X/DX,vol.Y/DX);
+  jAdd('eixo',vol,null,vol.X/DX-PX,vol.Y/DX-PY);
   jAdd('pino',biela,vol,FX-CR,FY);jAdd('pino',biela,pis,124,FY);
   jAdd('pino',ecc,vol,ex,ey);jAdd('pino',ecc,val,120.5+vd,87.5);
   jGuia(pis,1,0);jGuia(val,1,0);
@@ -661,11 +662,11 @@ PRESETS.steam=function(){
   B(152,121,152,140,COBRE);B(152,140,160,141,COBRE);B(161,140,169,141,NICROMO);B(170,140,178,141,COBRE);B(178,121,178,139,COBRE);
   // caldeira já em pressão (partida a quente): vapor saturado a ~3 bar em todo o espaço ligado a ela; metal pré-aquecido
   const PS=3e5,TS=tb(hiT[AGUA],hiLm[AGUA],hiCap[AGUA],PS)-.5;
-  const seen=new Uint8Array(N),q=[125*W+30];seen[q[0]]=1;let open=false;
+  const seen=new Uint8Array(N),q=[at(30,125)];seen[q[0]]=1;let open=false;
   for(let h=0;h<q.length;h++){const i=q[h];if(i<2*W)open=true;
     for(const j of [i-1,i+1,i-W,i+W]){if(seen[j]||bod[j]||kind[mat[j]]!==GAS)continue;seen[j]=1;q.push(j);}}
   if(!open)for(const i of q){setCell(i,VAPOR,TS+1);P[i]=PS;pp[i]=PS;gd[i]=PS*molar[VAPOR]/(RG*T[i]);}
-  for(let i=0;i<N;i++){const x=i%W,y=i/W|0;
+  for(let i=0;i<N;i++){const x=i%W-PX,y=(i/W|0)-PY;
     if(mat[i]===AGUA&&x<50){T[i]=TS;tOld[i]=TS;P[i]=PS;pp[i]=PS;}
     else if(mat[i]===ACO&&!bod[i]&&x>=8&&x<=112&&y>=74&&y<=197){T[i]=TS-10;tOld[i]=T[i];}}
   for(const b of bodies)for(let k=0;k<b.n;k++){if(b.ly[k])b.bt[k]=TS-10;else{T[b.g[k]]=TS-10;tOld[b.g[k]]=TS-10;}}
