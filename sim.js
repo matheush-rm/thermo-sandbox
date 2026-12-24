@@ -8,7 +8,8 @@ const AR=0,PAREDE=1,AGUA=2,SALMOURA=3,OLEO=4,MERCURIO=5,MEL=6,ALCOOL=7,LAVA=8,N2
   FUMACA=34,FOGO=35,HELIO=36,COBRE=37,COBREF=38,NICROMO=39,IMA=40,LIMALHA=41,FERROFL=42,FONTEP=43,FONTEN=44,
   TERRA=45,NUVEM=46,GRANIZO=47,VIDA=48,C4=49,NITRO=50,HNO3=51,
   U235=52,PU239=53,UNAT=54,CORIO=55,PFIS=56,RADIO=57,RADONIO=58,COBALTO=59,CESIO=60,CHUMBO=61,CHUMBOF=62,GRAFITE=63,BORO=64,AMBE=65,VIDAM=66,NEON=67,BEDROCK=68,ESPO=69,ESPX=70,VMIN=71,ESCORIA=72,VIRUS=73,VIRUSF=74,
-  GELO9=75,CRISTAL=76,MEMO=77,MEMOP=78,PORTA=79,PORTB=80,METEORO=81,NM=82;
+  GELO9=75,CRISTAL=76,MEMO=77,MEMOP=78,PORTA=79,PORTB=80,METEORO=81,
+  POLVORA=82,METANO=83,SANGUE=84,SOLO=85,VERME=86,VERMEC=87,BICHO=88,VAGALUME=89,NM=90;
 const ERASE=100,HEAT=101,COOL=102,CHGP=103,CHGN=104,FLIP=105,SPARK=106,WIND=107,CYCL=108;
 const isWall=m=>m===PAREDE||m===BEDROCK; // indestrutíveis: nada atravessa; bedrock só sai com a borracha
 const GRAVT=120; // ferramenta Gravidade (grav.js)
@@ -105,6 +106,15 @@ D[MEMOP]    ={n:'Nitinol amassado (legado)',kind:POW,rho:6450,k:18,C:2.9,col:[14
 D[PORTA]    ={n:'Portal laranja',kind:FIX,rho:7850,k:.05,C:3,col:[255,140,30],var:40};
 D[PORTB]    ={n:'Portal azul',kind:FIX,rho:7850,k:.05,C:3,col:[40,150,255],var:40};
 D[METEORO]  ={n:'Meteorito (Fe-Ni)',kind:MOV,rho:7800,k:40,C:3.6,col:[96,84,78],var:26,hi:[1,1728,0,ACOF,250]};
+// mundo.js: pólvora, metano, sangue, solo, criaturas
+D[POLVORA]  ={n:'Pólvora',kind:POW,rho:1100,k:.2,C:1.2,col:[58,56,62],var:22};
+D[METANO]   ={n:'Metano',kind:GAS,M:.016,gam:1.31,cpg:2220,k:.034,col:[120,168,96],ign:810,fl:3,fsp:.9};
+D[SANGUE]   ={n:'Sangue',kind:LIQ,rho:1060,k:.5,C:3.6,beta:3e-4,kap:4.5e-10,mob:.8,disp:4,col:[140,12,22],var:14,hi:[2,373.4,40660,VAPOR,560,647],lo:[1,272,0,GELO,80]};
+D[SOLO]     ={n:'Solo',kind:FIX,rho:1500,k:.8,C:1.5,str:180e3,crush:AREIA,col:[98,72,52],var:30};
+D[VERME]    ={n:'Verme',kind:FIX,rho:1050,k:.5,C:3.6,str:300e3,crush:SANGUE,col:[214,128,138],var:12};
+D[VERMEC]   ={n:'Verme (corpo)',kind:FIX,rho:1050,k:.5,C:3.6,str:300e3,crush:SANGUE,col:[196,104,118],var:18};
+D[BICHO]    ={n:'Bicho',kind:FIX,rho:1050,k:.5,C:3.6,str:300e3,crush:SANGUE,col:[236,214,120],var:10};
+D[VAGALUME] ={n:'Vagalume',kind:FIX,rho:900,k:.5,C:3.6,str:200e3,crush:SANGUE,col:[200,255,120],var:20};
 D[VIDAM]    ={n:'Vida mutante (B36/S23)',kind:FIX,rho:1050,k:.5,C:3.6,str:400e3,crush:CINZA,col:[206,96,226],var:24,ign:450,fl:20,fsp:.5};
 
 // elétrico: [σ condutividade S/m, εr permissividade relativa, rigidez dielétrica MV/m (0 = não rompe)]
@@ -120,7 +130,8 @@ const EL={
  [C4]:[1e-12,3,15],[NITRO]:[1e-9,19,10],[HNO3]:[50,50,0],
  [U235]:[3.6e6,1,0],[PU239]:[6.7e5,1,0],[UNAT]:[3.6e6,1,0],[CORIO]:[1e5,1,0],[PFIS]:[1e-6,5,3],[RADIO]:[1e-6,6,5],[RADONIO]:[1e-14,1,2.5],
  [COBALTO]:[1.6e7,1,0],[CESIO]:[1e-8,6,10],[CHUMBO]:[4.8e6,1,0],[CHUMBOF]:[1e6,1,0],[GRAFITE]:[1e5,1,0],[BORO]:[1e2,8,0],[AMBE]:[1e-6,5,5],[VIDAM]:[.5,50,0],
- [VMIN]:[1e-6,1,1],[ESCORIA]:[1e-7,6,10],[VIRUS]:[1e-6,5,5],[VIRUSF]:[1e-6,5,5],[GELO9]:[1e-8,3.2,10],[CRISTAL]:[1e-12,6,10],[MEMO]:[1.2e6,1,0],[MEMOP]:[1e4,1,0],[PORTA]:[0,1,0],[PORTB]:[0,1,0],[METEORO]:[1.4e6,1,0],[ESPO]:[0,3.5,0],[ESPX]:[0,3.5,0] // esmalte isola; condução só pelos terminais (em.js, bobinas)
+ [VMIN]:[1e-6,1,1],[ESCORIA]:[1e-7,6,10],[VIRUS]:[1e-6,5,5],[VIRUSF]:[1e-6,5,5],[GELO9]:[1e-8,3.2,10],[CRISTAL]:[1e-12,6,10],[MEMO]:[1.2e6,1,0],[MEMOP]:[1e4,1,0],[PORTA]:[0,1,0],[PORTB]:[0,1,0],[METEORO]:[1.4e6,1,0],[ESPO]:[0,3.5,0],[ESPX]:[0,3.5,0],
+ [POLVORA]:[1e-12,3,5],[METANO]:[1e-15,1,3],[SANGUE]:[.7,80,0],[SOLO]:[1e-6,6,3],[VERME]:[.5,50,0],[VERMEC]:[.5,50,0],[BICHO]:[.5,50,0],[VAGALUME]:[.5,50,0] // esmalte isola; condução só pelos terminais (em.js, bobinas)
 };
 // coef. térmico da resistividade (1/K)
 const ALPHA={[COBRE]:.0039,[LATA]:.0039,[ACO]:.005,[NICROMO]:.0004,[MERCURIO]:.0009,[IMA]:.001,[ALUF]:.001,[COBREF]:.001,[ACOF]:.001};
@@ -153,7 +164,7 @@ for(let m=0;m<NM;m++){const d=D[m],e=EL[m],g=MG[m];
 }
 
 // vaporização (>VAPT, em.js): orgânicos → fumaça; o resto → VMIN, que ao esfriar condensa de volta em pó (não some)
-const ORG=new Uint8Array(NM);for(const m of [OLEO,MEL,ALCOOL,MADEIRA,MADEIRAE,ISOPOR,ISOPORC,CINZA,VIDA,VIDAM,C4,NITRO,HNO3,GRAFITE])ORG[m]=1;
+const ORG=new Uint8Array(NM);for(const m of [OLEO,MEL,ALCOOL,MADEIRA,MADEIRAE,ISOPOR,ISOPORC,CINZA,VIDA,VIDAM,C4,NITRO,HNO3,GRAFITE,POLVORA,METANO,SANGUE,VERME,VERMEC,BICHO,VAGALUME])ORG[m]=1;
 const CONDA=new Uint8Array(NM),CONDT=new Float32Array(NM);
 for(let m=0;m<NM;m++){const k=kind[m];if(k===GAS||ORG[m])continue;
   CONDA[m]=[ACO,ACOF,LIMALHA,NICROMO,IMA,FERROFL,COBALTO].includes(m)?LIMALHA
@@ -804,6 +815,7 @@ function boxM(x0,y0,x1,y1,th,m){rectM(x0,y0,x1,y0+th-1,m);rectM(x0,y1-th+1,x1,y1
 function magRect(x0,y0,x1,y1,d){rectM(x0,y0,x1,y1,IMA);for(let y=y0;y<=y1;y++)for(let x=x0;x<=x1;x++)magnetize((y+PY)*W+x+PX,d);}
 function clearAll(){
   if(typeof timeReset==='function')timeReset();
+  if(typeof muReset==='function')muReset();
   tkClear(); mechReset(); P.fill(PATM); emReset(); airReset(); gravReset(); radReset(); rA.fill(0); bu.fill(0); cmp.fill(0); dAcc.fill(0);
   for(let i=0;i<N;i++) setCell(i,AR,293.15);
   for(let x=0;x<W;x++){setCell(x+(H-1)*W,PAREDE,293.15); if(lid) setCell(x,PAREDE,293.15);}
@@ -1100,6 +1112,7 @@ function render(){
     }else if(io>.03){c=blend(c,PLC,io>1?1:io); if(io>.2&&plasmaN<plasmaL.length) plasmaL[plasmaN++]=i;}
     u32[i]=c;
   }
+  if(typeof muRender==='function')muRender(u32); // partículas livres e brilho (mundo.js)
   mechRender(u32); // peças do fundo (mech.js), atrás do gás
   gravPost(u32); // vista de gravidade + lente do buraco negro (grav.js)
   ctx.putImageData(img,0,0);
@@ -1111,6 +1124,13 @@ function render(){
 
 // ================= UI =================
 const IC={
+ [POLVORA]:'<svg viewBox="0 0 32 32"><path d="M5 26q11-14 22 0z" fill="#3a383e"/><circle cx="12" cy="22" r="1" fill="#777"/><circle cx="19" cy="20" r="1" fill="#777"/><path d="M16 12l2-6 1 4 3-2-2 5" stroke="#ff9a3a" stroke-width="1.4" fill="none"/></svg>',
+ [METANO]:'<svg viewBox="0 0 32 32"><circle cx="11" cy="18" r="6" fill="#78a860" opacity=".7"/><circle cx="20" cy="13" r="7" fill="#8fc070" opacity=".6"/><text x="16" y="21" text-anchor="middle" font-size="8" font-family="monospace" font-weight="700" fill="#fff">CH₄</text></svg>',
+ [SANGUE]:'<svg viewBox="0 0 32 32"><path d="M16 3C13 8 7 14 7 20a9 9 0 0 0 18 0c0-6-6-12-9-17z" fill="#8c0c16"/><path d="M11.5 20a4.5 4.5 0 0 0 3.5 4.6" stroke="#e0606a" stroke-width="2" fill="none" stroke-linecap="round"/></svg>',
+ [SOLO]:'<svg viewBox="0 0 32 32"><rect x="4" y="10" width="24" height="16" rx="2" fill="#624834"/><rect x="4" y="8" width="24" height="4" rx="2" fill="#4a7a34"/><circle cx="10" cy="18" r="1.5" fill="#806048"/><circle cx="20" cy="22" r="2" fill="#806048"/></svg>',
+ [VERME]:'<svg viewBox="0 0 32 32"><path d="M5 22q5-10 10 0t10 0" stroke="#d6808a" stroke-width="5" fill="none" stroke-linecap="round"/><circle cx="25" cy="21" r="1.2" fill="#222"/></svg>',
+ [BICHO]:'<svg viewBox="0 0 32 32"><ellipse cx="16" cy="18" rx="8" ry="6" fill="#ecd678"/><circle cx="21" cy="16" r="1.4" fill="#222"/><path d="M11 24l-2 3M15 24v3M19 24l2 3" stroke="#b8a050" stroke-width="1.5"/></svg>',
+ [VAGALUME]:'<svg viewBox="0 0 32 32"><circle cx="16" cy="18" r="9" fill="#c8ff78" opacity=".25"/><ellipse cx="16" cy="18" rx="3" ry="5" fill="#c8ff78"/><ellipse cx="11" cy="13" rx="4" ry="2.5" fill="#dfe" opacity=".7"/><ellipse cx="21" cy="13" rx="4" ry="2.5" fill="#dfe" opacity=".7"/></svg>',
  [AGUA]:'<svg viewBox="0 0 32 32"><path d="M16 3C13 8 7 14 7 20a9 9 0 0 0 18 0c0-6-6-12-9-17z" fill="#2f7be0"/><path d="M11.5 20a4.5 4.5 0 0 0 3.5 4.6" stroke="#c4e3ff" stroke-width="2" fill="none" stroke-linecap="round"/></svg>',
  [SALMOURA]:'<svg viewBox="0 0 32 32"><path d="M16 3C13 8 7 14 7 20a9 9 0 0 0 18 0c0-6-6-12-9-17z" fill="#2a8fa8"/><rect x="11.5" y="15" width="4" height="4" fill="#fff" transform="rotate(20 13.5 17)"/><rect x="17" y="19" width="3.4" height="3.4" fill="#eef" transform="rotate(-18 18.7 20.7)"/><rect x="12.5" y="22.5" width="2.8" height="2.8" fill="#fff"/></svg>',
  [OLEO]:'<svg viewBox="0 0 32 32"><path d="M16 3C13 8 7 14 7 20a9 9 0 0 0 18 0c0-6-6-12-9-17z" fill="#c8901a"/><path d="M10 19c3-2 9-2 12 0" stroke="#7fe8c8" stroke-width="1.4" fill="none"/><path d="M10.5 21.5c3-1.6 8-1.6 11 0" stroke="#c88af5" stroke-width="1.4" fill="none"/><circle cx="12.5" cy="15" r="1.6" fill="#ffe7a6"/></svg>',
@@ -1163,6 +1183,13 @@ const IC={
 };
 const fmtP=p=>p>=1e6?(p/1e6).toFixed(2)+' MPa':(p/1e3).toFixed(p<1e4?1:0)+' kPa';
 const DESC={
+ [POLVORA]:'pó explosivo · chama, faísca ou >250 °C → deflagra grão a grão, com estalos e faíscas',
+ [METANO]:'gás inflamável, leve (sobe) · chama/faísca → explosão em cadeia por todo o bolsão',
+ [SANGUE]:'líquido · resta das criaturas · ferve como água',
+ [SOLO]:'terra compacta · fica de pé (cavernas), esfarela em areia com choque · os vermes cavam',
+ [VERME]:'cava túneis em solo, areia, entulho e cinza; cresce comendo; come bichos · morre com calor, frio, fogo, ácido ou explosão',
+ [BICHO]:'anda no chão, sobe degraus, foge do fogo · come madeira, mel e vida; se reproduz bem alimentado; morre de fome ou afogado',
+ [VAGALUME]:'voa em zigue-zague e pisca · evita líquidos; morre com calor ou fogo',
  [AGUA]:'ρ 1000 kg/m³ · máx. densidade a 4 °C · ferve 100 °C @1 atm',
  [SALMOURA]:'ρ 1100 · ferve ~108 °C · congela −21 °C',
  [OLEO]:'ρ 920 · viscoso · inflama ~327 °C',
@@ -1212,22 +1239,22 @@ const DESC={
  [CYCL]:'segure para criar um vórtice (anti-horário; Shift = horário)'
 };
 const GROUPS=[
- ['Líquidos',[AGUA,SALMOURA,OLEO,MERCURIO,MEL,ALCOOL,LAVA,N2L]],
+ ['Líquidos',[AGUA,SALMOURA,OLEO,MERCURIO,MEL,ALCOOL,LAVA,N2L,SANGUE]],
  ['Sólidos fixos',[ACO,CONCRETO,VIDRO,LATA,BASALTO,RESIST,BEDROCK]],
- ['Soltos',[MADEIRA,ISOPOR,GELO,AREIA,SAL]],
- ['Gases',[VAPOR,HELIO,NEON,FOGO]],
+ ['Soltos',[MADEIRA,ISOPOR,GELO,AREIA,SAL,SOLO]],
+ ['Gases',[VAPOR,HELIO,NEON,FOGO,METANO]],
  ['Elétrica',[COBRE,NICROMO,FONTEP,FONTEN,TERRA]],
  ['Magnetismo',[IMA,ESPO,ESPX,LIMALHA,FERROFL]],
  ['Clima',[NUVEM,GRANIZO]],
- ['Vida',[VIDA,VIDAM,VIRUS]],
+ ['Vida',[VIDA,VIDAM,VIRUS,VERME,BICHO,VAGALUME]],
  ['Radiação',[U235,PU239,UNAT,AMBE,RADIO,COBALTO,CESIO,GRAFITE,BORO,CHUMBO,PFIS,CORIO,RADONIO]],
- ['Explosivos',[C4,NITRO,HNO3]],
+ ['Explosivos',[C4,NITRO,HNO3,POLVORA]],
  ['Caos',[CRISTAL,PORTA,PORTB]],
  ['Ferramentas',[ERASE,HEAT,COOL,CHGP,CHGN,FLIP,SPARK,WIND,CYCL,GRAVT,TKT,MECHT,JNTT,METT,TIMET]]
 ];
 const SUB={[ERASE]:'',[BEDROCK]:'indestrutível',[HEAT]:'+Q',[COOL]:'−Q',[RESIST]:'aquecedor',[FOGO]:'~1100 °C',[VAPOR]:'gás',[HELIO]:'gás',[NEON]:'brilha',
   [COBRE]:'6·10⁷ S/m',[NICROMO]:'9·10⁵ S/m',[FONTEP]:'+V/2',[FONTEN]:'−V/2',[TERRA]:'0 V',[IMA]:'1,2 T',[ESPO]:'fio saindo',[ESPX]:'fio entrando',[LIMALHA]:'ferromag.',
-  [FERROFL]:'ferromag.',[NUVEM]:'gás',[GRANIZO]:'ρ 700',[VIDA]:'B3/S23',[CHGP]:'+q',[CHGN]:'−q',[FLIP]:'±',[SPARK]:'plasma',[C4]:'2,1 kg TNT',[NITRO]:'2,4 kg TNT',[HNO3]:'oxidante',[WIND]:'ar',[CYCL]:'vórtice'};
+  [FERROFL]:'ferromag.',[NUVEM]:'gás',[GRANIZO]:'ρ 700',[VIDA]:'B3/S23',[CHGP]:'+q',[CHGN]:'−q',[FLIP]:'±',[SPARK]:'plasma',[C4]:'2,1 kg TNT',[NITRO]:'2,4 kg TNT',[HNO3]:'oxidante',[WIND]:'ar',[CYCL]:'vórtice',[POLVORA]:'deflagra',[METANO]:'inflamável',[VERME]:'cava',[BICHO]:'anda/come',[VAGALUME]:'voa/brilha',[SOLO]:'cavável'};
 const NAMES={[ERASE]:'Borracha',[HEAT]:'Aquecer',[COOL]:'Resfriar',[CHGP]:'Carga +',[CHGN]:'Carga −',[FLIP]:'Inverter polo',[SPARK]:'Faísca',[WIND]:'Vento',[CYCL]:'Ciclone'};
 NAMES[GRAVT]='Gravidade';SUB[GRAVT]='massa';
 NAMES[METT]='Meteoro';SUB[METT]='impacto';NAMES[TIMET]='Inversor de tempo';SUB[TIMET]='rebobina';
@@ -1713,7 +1740,7 @@ function presDue(fd){
   presSkip=1;par(K_TOLD,H);
   return false;
 }
-function simStep(){simN++;blkScan();const fd=fieldDue();gravStep();moveStep();flyStep();if(fd)airStep();mechStep();if(presDue(fd))pressureStep();heatStep();stateStep();explodeStep();lifeStep();virusStep();if(typeof fxStep==='function')fxStep();radStep();if(storm)weatherStep();tkHide();elecStep();tkShow();}
+function simStep(){simN++;blkScan();const fd=fieldDue();gravStep();moveStep();flyStep();if(fd)airStep();mechStep();if(presDue(fd))pressureStep();heatStep();stateStep();explodeStep();lifeStep();virusStep();if(typeof fxStep==='function')fxStep();if(typeof muStep==='function')muStep();radStep();if(storm)weatherStep();tkHide();elecStep();tkShow();}
 const SIM_BUDGET=14;let last=performance.now(),fps=60,frameN=0,simMs=0;
 // parte de simulação do frame: roda aqui (modo único) ou no worker (wk.js) quando a página está isolada
 function simFrame(t0,budget,hold,mul){

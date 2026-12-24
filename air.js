@@ -280,6 +280,7 @@ function explodeStep(){
     setCell(i,FOGO,2800+rnd()*800);life[i]=25+(rnd()*40|0);exO[i]=i;
     if(inj){if(tkM[i])tkE+=BLAST_KG*w;else aInj[AF[i]]+=BLAST_KG*w;}} // no campo: energia guardada até soltar
   nBlasts++;
+  if(typeof muBlast==='function')muBlast(exQ[0],ns,Wt); // mundo.js: faíscas e ejeção
   if(tkN&&tkM[exQ[0]]&&blastOn)tkW+=Wt; // explosão presa na telecinese: rendimento guardado, onda refeita ao soltar
   if(!blastOn||Wt<=0) return;
   const cw=Math.cbrt(Wt),Rmax=ZCUT*cw/DX,Rf=3*Math.cbrt(ns)+2;

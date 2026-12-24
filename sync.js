@@ -5,7 +5,7 @@
 // Objetos (listas, mapas) vão juntos, como um grafo só (preserva referências cruzadas), e só quando mudam.
 // Eventos discretos da UI (clique, tecla, …) esperam o passo em andamento terminar: a página mexe na grade sozinha.
 let wkOn=false,wkLoading=false; // wkLoading: worker carregando (reescreve a cena inicial) → página não simula
-const WK_FILES=['par.js','sim.js','air.js','grav.js','rad.js','tk.js','mech.js','em.js','fx.js'];
+const WK_FILES=['par.js','sim.js','air.js','grav.js','rad.js','tk.js','mech.js','mundo.js','em.js','fx.js'];
 const WK_STATIC=new Set(['IC','D','DESC','EL','MODES','SUB','GROUPS','MAT_GROUPS']); // tabelas fixas grandes
 const WK_SKIP=new Set(['img','u32','undoS','redoS','wkOn','last','fps']); // só da página
 let wkTick=()=>{};
