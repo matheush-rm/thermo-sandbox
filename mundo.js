@@ -7,7 +7,7 @@ const PMAX=8192;
 const pX=new Float32Array(PMAX),pY=new Float32Array(PMAX),pVX=new Float32Array(PMAX),pVY=new Float32Array(PMAX),pT=new Float32Array(PMAX),
   pM=new Uint8Array(PMAX),pL=new Uint8Array(PMAX),pS=new Uint8Array(PMAX);
 const MS=new Int32Array(2); // [0] nº de partículas, [1] criaturas/pó ativos (compartilhado c/ a página)
-let muTick=0,muBQ=-1,muBN=0,muBW=0;
+let embP=.002,muTick=0,muBQ=-1,muBN=0,muBW=0;
 const P_VMAX=12,EMB_MAX=48; // velocidade máx. (células/passo); faíscas novas de fogo por passo
 function pSpawn(x,y,vx,vy,m,t,l){
   if(MS[0]>=PMAX)return -1;const k=MS[0]++;
@@ -157,10 +157,10 @@ function muStep(){
   if(MS[0])particleStep();
   blastEject();
   if(!MS[1])return;
-  let any=0,emb=0;
+  let any=0,emb=0,nF=0;
   for(let y=1;y<H-1;y++)for(let x=1;x<W-1;x++){const i=y*W+x,m=mat[i];
     if(m===AR||m===PAREDE)continue;
-    if(m===FOGO){if(emb<EMB_MAX&&rnd()<.002){emb++;pSpawn(x+.5,y+.5,(rnd()-.5)*.6,-.4-rnd()*.8,FOGO,1200,15+(rnd()*45|0));}continue;}
+    if(m===FOGO){any=1;nF++;if(rnd()<embP){emb++;pSpawn(x+.5,y+.5,(rnd()-.5)*.6,-.4-rnd()*.8,FOGO,1200,15+(rnd()*45|0));}continue;}
     if(m===POLVORA){any=1;
       if(tkM[i])continue;
       let hot=T[i]>523||ionL[i]>.05;
@@ -182,10 +182,11 @@ function muStep(){
     else firefly(i,x,y);
   }
   MS[1]=any;
+  embP=nF?Math.min(.002,EMB_MAX/nF):.002; // brasas espalhadas por todo o fogo (sem viés de varredura)
 }
 function muReset(){MS[0]=0;muBQ=-1;MS[1]=1;}
 // setCell de criatura/pólvora/metano reacende o passo (pintura)
-{const sc=setCell;self.setCell=function(i,m,t){sc(i,m,t);if(m===POLVORA||m===METANO||CRIT[m])MS[1]=1;};}
+{const sc=setCell;self.setCell=function(i,m,t){sc(i,m,t);if(m===POLVORA||m===METANO||m===FOGO||CRIT[m])MS[1]=1;};}
 // ---- render: partículas e brilho dos vagalumes ----
 const SPK=[pack(255,240,170),pack(255,190,80),pack(255,120,40),pack(200,60,20)];
 function muRender(u){
