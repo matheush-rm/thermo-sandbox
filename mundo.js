@@ -32,8 +32,8 @@ function particleStep(){
     const ci=(y|0)*W+(x|0);
     if(ci>=0&&ci<N){vx+=gfx[ci];vy+=gfy[ci];}
     vy+=sp?g*.25:g; const dr=sp?.96:.992;vx*=dr;vy*=dr;
-    const s=Math.max(vx<0?-vx:vx,vy<0?-vy:vy);
-    if(s>P_VMAX){vx*=P_VMAX/s;vy*=P_VMAX/s;}
+    const s2=vx*vx+vy*vy; // limite pela norma euclidiana (máximo por eixo faria a frente quadrada)
+    if(s2>P_VMAX*P_VMAX){const f=P_VMAX/Math.sqrt(s2);vx*=f;vy*=f;}
     const n=Math.ceil(Math.max(vx<0?-vx:vx,vy<0?-vy:vy))||1,sx=vx/n,sy=vy/n;
     let prev=ci,dead=false;
     for(let q=0;q<n;q++){
@@ -81,7 +81,7 @@ function blastEject(){
     setCell(i,AR,T[i]);
   }
   const ns=Math.min(400,20+muBN*4+(muBW*80|0)); // faíscas
-  for(let n=0;n<ns;n++){const a=rnd()*6.283,v=1+rnd()*(3+3*Math.cbrt(muBW));
+  for(let n=0;n<ns;n++){const a=rnd()*6.283,v=1+rnd()*Math.min(P_VMAX-1,3+3*Math.cbrt(muBW));
     pSpawn(cx+.5,cy+.5,Math.cos(a)*v,Math.sin(a)*v-.6,FOGO,1500,20+(rnd()*50|0));}
 }
 // ---- criaturas (sólidos fixos; movimento próprio) ----
