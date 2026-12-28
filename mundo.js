@@ -38,13 +38,16 @@ function particleStep(){
     let prev=ci,dead=false;
     for(let q=0;q<n;q++){
       const nx=x+sx,ny=y+sy;
-      if(nx<1||nx>=W-1||ny<1||ny>=H-1){dead=true;break;}
+      if(nx<1||nx>=W-1){if(sp){dead=true;break;}vx=-vx*.4;break;} // paredes laterais: quica
+      if(ny>=H-1){if(sp){dead=true;break;}vy=-Math.abs(vy)*.3;break;} // chão
+      if(ny<1){if(lid){if(sp){dead=true;break;}vy=Math.abs(vy)*.3;break;} // tampa: quica
+        if(sp){dead=true;break;}x=nx;y=ny;prev=-1;continue;} // céu aberto: sobe além da tela e cai de volta
       const j=(ny|0)*W+(nx|0);
       if(j!==prev){
         const mj=mat[j];
         if(kind[mj]!==GAS||isWall(mj)||(tkN&&tkM[j])||bod[j]){ // colisão
           if(sp){pSpark(k,j);dead=true;break;}
-          if(kind[mat[prev]]===GAS&&!isWall(mat[prev])&&!bod[prev]&&!(tkN&&tkM[prev])){
+          if(prev>=0&&kind[mat[prev]]===GAS&&!isWall(mat[prev])&&!bod[prev]&&!(tkN&&tkM[prev])){
             const sj=Math.hypot(vx,vy);
             if(kind[mj]===LIQ&&sj>1.5&&rnd()<.5){ // respinga: empurra o líquido e ricocheteia
               pvx[j]+=vx*.3;pvy[j]+=vy*.3;flyOn=true;vx=-vx*.3+(rnd()-.5);vy=-Math.abs(vy)*.35;x=prev%W+.5;y=((prev/W)|0)+.5;break;}
@@ -59,7 +62,7 @@ function particleStep(){
     }
     if(dead){pKill(k);continue;}
     pX[k]=x;pY[k]=y;pVX[k]=vx;pVY[k]=vy;
-    if(!sp&&Math.abs(vx)<.05&&Math.abs(vy)<.05){const c=(y|0)*W+(x|0);if(kind[mat[c]]===GAS){pDeposit(k,c);pKill(k);}}
+    if(!sp&&y>=1&&Math.abs(vx)<.05&&Math.abs(vy)<.05){const c=(y|0)*W+(x|0);if(kind[mat[c]]===GAS){pDeposit(k,c);pKill(k);}}
   }
 }
 // explosão (air.js chama no passo da detonação): guarda o centro; ejeção feita no fim do passo (depois do impulso)
@@ -73,19 +76,13 @@ function blastEject(){
     const i=y*W+x,m=mat[i],k=kind[m];
     if((k!==LIQ&&k!==POW)||bod[i]||tkM[i]||rA[i]>0)continue;
     const v=Math.hypot(pvx[i],pvy[i]);if(v<1)continue;
-    const f=1.6+rnd()*.8; // choque sem limite da grade (FLY_MAX)
-    if(pSpawn(x+.5,y+.5,pvx[i]*f,pvy[i]*f,m,T[i],life[i])<0)break;
+    if(rnd()>.12)continue; // só uma fração vira partícula livre (efeito); o resto segue a física da grade
+    if(pSpawn(x+.5,y+.5,pvx[i],pvy[i],m,T[i],life[i])<0)break; // mesmo momento que o choque deu
     setCell(i,AR,T[i]);
   }
   const ns=Math.min(400,20+muBN*4+(muBW*80|0)); // faíscas
   for(let n=0;n<ns;n++){const a=rnd()*6.283,v=1+rnd()*(3+3*Math.cbrt(muBW));
     pSpawn(cx+.5,cy+.5,Math.cos(a)*v,Math.sin(a)*v-.6,FOGO,1500,20+(rnd()*50|0));}
-}
-// grão/gota rápido na grade (fly) vira partícula livre
-function fastToFree(i,x,y){
-  const vx=pvx[i],vy=pvy[i];if(vx*vx+vy*vy<6.25)return;
-  if(bod[i]||tkM[i]||rA[i]>0||mat[i]===METEORO)return;
-  if(pSpawn(x+.5,y+.5,vx,vy,mat[i],T[i],life[i])>=0)setCell(i,AR,T[i]);
 }
 // ---- criaturas (sólidos fixos; movimento próprio) ----
 // verme: cabeça VERME (life = dir | comprimento<<2); deixa corpo VERMEC (life = passos restantes) que some atrás
@@ -159,11 +156,10 @@ function muStep(){
   const T0=muTick;
   if(MS[0])particleStep();
   blastEject();
-  if(!MS[1]&&!flyOn)return;
+  if(!MS[1])return;
   let any=0,emb=0;
   for(let y=1;y<H-1;y++)for(let x=1;x<W-1;x++){const i=y*W+x,m=mat[i];
     if(m===AR||m===PAREDE)continue;
-    if(flyOn&&(pvx[i]||pvy[i])){const k=kind[m];if(k===LIQ||k===POW){fastToFree(i,x,y);continue;}}
     if(m===FOGO){if(emb<EMB_MAX&&rnd()<.002){emb++;pSpawn(x+.5,y+.5,(rnd()-.5)*.6,-.4-rnd()*.8,FOGO,1200,15+(rnd()*45|0));}continue;}
     if(m===POLVORA){any=1;
       if(tkM[i])continue;
