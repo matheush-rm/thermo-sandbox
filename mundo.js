@@ -2,20 +2,39 @@
 (()=>{
 // ---- partículas livres (fora da grade) ----
 // posição/velocidade contínuas (células, células/passo); ao bater em matéria, matéria (pM≠FOGO) volta à grade
-// na última célula de gás atravessada; faísca (pM=FOGO) acende/aquece o que tocar e some.
+// na última célula de gás atravessada (ou na livre mais próxima; sem nenhuma, espera): nunca some.
+// Só a faísca (pM=FOGO, sem massa) some: acende/aquece o que tocar.
 const PMAX=8192;
 const pX=new Float32Array(PMAX),pY=new Float32Array(PMAX),pVX=new Float32Array(PMAX),pVY=new Float32Array(PMAX),pT=new Float32Array(PMAX),
-  pM=new Uint8Array(PMAX),pL=new Uint8Array(PMAX),pS=new Uint8Array(PMAX);
+  pM=new Uint8Array(PMAX),pL=new Uint8Array(PMAX),pS=new Uint8Array(PMAX),
+  pLat=new Float32Array(PMAX),pQ=new Float64Array(PMAX); // calor latente e carga viajam com a matéria
 const MS=new Int32Array(2); // [0] nº de partículas, [1] criaturas/pó ativos (compartilhado c/ a página)
 let embP=.002,muTick=0,muBQ=-1,muBN=0,muBW=0;
 const P_VMAX=12,EMB_MAX=48; // velocidade máx. (células/passo); faíscas novas de fogo por passo
 function pSpawn(x,y,vx,vy,m,t,l){
   if(MS[0]>=PMAX)return -1;const k=MS[0]++;
-  pX[k]=x;pY[k]=y;pVX[k]=vx;pVY[k]=vy;pM[k]=m;pT[k]=t;pL[k]=l;pS[k]=(rnd()*8)|0;return k;}
-function pKill(k){const e=--MS[0];if(k!==e){pX[k]=pX[e];pY[k]=pY[e];pVX[k]=pVX[e];pVY[k]=pVY[e];pM[k]=pM[e];pT[k]=pT[e];pL[k]=pL[e];pS[k]=pS[e];}}
-function pDeposit(k,c){ // matéria volta à grade em c (gás)
-  const m=pM[k];setCell(c,m,pT[k]);life[c]=pL[k];shade[c]=pS[k];
-  pvx[c]=pVX[k]*.4;pvy[c]=pVY[k]*.4;if(pvx[c]||pvy[c])flyOn=true;
+  pX[k]=x;pY[k]=y;pVX[k]=vx;pVY[k]=vy;pM[k]=m;pT[k]=t;pL[k]=l;pS[k]=(rnd()*8)|0;pLat[k]=0;pQ[k]=0;return k;}
+function pKill(k){const e=--MS[0];if(k!==e){pX[k]=pX[e];pY[k]=pY[e];pVX[k]=pVX[e];pVY[k]=pVY[e];pM[k]=pM[e];pT[k]=pT[e];pL[k]=pL[e];pS[k]=pS[e];pLat[k]=pLat[e];pQ[k]=pQ[e];}}
+const isFree=j=>{const m=mat[j];return kind[m]===GAS&&!isWall(m)&&!bod[j]&&!(tkN&&tkM[j]);};
+// busca em largura a partir de c, sem atravessar sólido fixo/peça/telecinese: célula de gás mais próxima (air: só ar comum)
+const nfQ=new Int32Array(N),nfS=new Int32Array(N),NF_MAX=20000;let nfN=0;
+function nearFree(c,air){
+  nfN++;let h=0,t=0;nfQ[t++]=c;nfS[c]=nfN;
+  while(h<t&&h<NF_MAX){const i=nfQ[h++];
+    if(isFree(i)&&(!air||mat[i]===AR))return i;
+    for(let n=0;n<4;n++){const j=n===0?i-W:n===1?i-1:n===2?i+1:i+W,x=j%W;
+      if(j<W||j>=N-W||x<1||x>W-2||nfS[j]===nfN||kind[mat[j]]===FIX||bod[j]||(tkN&&tkM[j]))continue;
+      nfS[j]=nfN;nfQ[t++]=j;}}
+  return -1;
+}
+function pPlace(k,c){ // matéria volta à grade em c ou na célula livre mais próxima; false = sem lugar (continua partícula)
+  if(!isFree(c)&&(c=nearFree(c,false))<0)return false;
+  const g=mat[c];
+  if(g!==AR&&g!==FOGO&&g!==FUMACA){const e=nearFree(c,true);if(e<0)return false;swapRaw(c,e);} // vapor, metano…: desloca, não apaga
+  setCell(c,pM[k],pT[k]);life[c]=pL[k];shade[c]=pS[k];lat[c]=pLat[k];chg[c]=pQ[k];
+  let vx=pVX[k],vy=pVY[k];const s=Math.hypot(vx,vy);if(s>FLY_MAX){vx*=FLY_MAX/s;vy*=FLY_MAX/s;}
+  pvx[c]=vx;pvy[c]=vy;if(vx||vy)flyOn=true; // momento inteiro: a colisão (transferência, respingo) é a de flyStep
+  return true;
 }
 function pSpark(k,j){ // faísca toca a célula j
   const mj=mat[j];
@@ -29,13 +48,16 @@ function particleStep(){
     const m=pM[k],sp=m===FOGO;
     if(sp){if(pL[k]===0){pKill(k);continue;}pL[k]--;}
     let x=pX[k],y=pY[k],vx=pVX[k],vy=pVY[k];
-    const ci=(y|0)*W+(x|0);
+    if(y<1&&lid){if(sp){pKill(k);continue;}y=1.01;pY[k]=y;} // tampa fechou com detrito acima dela
+    const ci=y<1?-1:(y|0)*W+(x|0);
+    if(!sp&&ci>=0&&!isFree(ci)){ // outra matéria ocupou a célula: volta à grade ao lado
+      if(pPlace(k,ci))pKill(k);else pVX[k]=pVY[k]=0;continue;}
     if(ci>=0&&ci<N){vx+=gfx[ci];vy+=gfy[ci];}
     vy+=sp?g*.25:g; const dr=sp?.96:.992;vx*=dr;vy*=dr;
     const s2=vx*vx+vy*vy; // limite pela norma euclidiana (máximo por eixo faria a frente quadrada)
     if(s2>P_VMAX*P_VMAX){const f=P_VMAX/Math.sqrt(s2);vx*=f;vy*=f;}
     const n=Math.ceil(Math.max(vx<0?-vx:vx,vy<0?-vy:vy))||1,sx=vx/n,sy=vy/n;
-    let prev=ci,dead=false;
+    let prev=ci,dead=false,hit=-1;
     for(let q=0;q<n;q++){
       const nx=x+sx,ny=y+sy;
       if(nx<1||nx>=W-1){if(sp){dead=true;break;}vx=-vx*.4;break;} // paredes laterais: quica
@@ -47,12 +69,12 @@ function particleStep(){
         const mj=mat[j];
         if(kind[mj]!==GAS||isWall(mj)||(tkN&&tkM[j])||bod[j]){ // colisão
           if(sp){pSpark(k,j);dead=true;break;}
-          if(prev>=0&&kind[mat[prev]]===GAS&&!isWall(mat[prev])&&!bod[prev]&&!(tkN&&tkM[prev])){
+          if(prev>=0){
             const sj=Math.hypot(vx,vy);
-            if(kind[mj]===LIQ&&sj>1.5&&rnd()<.5){ // respinga: empurra o líquido e ricocheteia
+            if(!bod[j]&&!(tkN&&tkM[j])&&kind[mj]===LIQ&&sj>1.5&&rnd()<.5){ // respinga: empurra o líquido e ricocheteia
               pvx[j]+=vx*.3;pvy[j]+=vy*.3;flyOn=true;vx=-vx*.3+(rnd()-.5);vy=-Math.abs(vy)*.35;x=prev%W+.5;y=((prev/W)|0)+.5;break;}
-            pX[k]=x;pY[k]=y;pVX[k]=vx;pVY[k]=vy;pDeposit(k,prev);}
-          dead=true;break;
+            hit=prev;break;}
+          hit=kind[mj]===FIX||bod[j]||(tkN&&tkM[j])?-2:j;break; // veio de cima da tela: -2 = topo tapado, quica
         }
         if(sp&&mj===METANO&&rnd()<.4){ignite(j);dead=true;break;}
         if(sp&&(mj===AGUA||mj===VAPOR)){dead=true;break;}
@@ -61,8 +83,10 @@ function particleStep(){
       x=nx;y=ny;
     }
     if(dead){pKill(k);continue;}
+    if(hit===-2)vy=-Math.abs(vy)*.3;
     pX[k]=x;pY[k]=y;pVX[k]=vx;pVY[k]=vy;
-    if(!sp&&y>=1&&Math.abs(vx)<.05&&Math.abs(vy)<.05){const c=(y|0)*W+(x|0);if(kind[mat[c]]===GAS){pDeposit(k,c);pKill(k);}}
+    if(hit<0&&!sp&&y>=1&&Math.abs(vx)<.05&&Math.abs(vy)<.05)hit=(y|0)*W+(x|0);
+    if(hit>=0){if(pPlace(k,hit))pKill(k);else pVX[k]=pVY[k]=0;}
   }
 }
 // explosão (air.js chama no passo da detonação): guarda o centro; ejeção feita no fim do passo (depois do impulso)
@@ -77,7 +101,8 @@ function blastEject(){
     if((k!==LIQ&&k!==POW)||bod[i]||tkM[i]||rA[i]>0)continue;
     const v=Math.hypot(pvx[i],pvy[i]);if(v<1)continue;
     if(rnd()>.12)continue; // só uma fração vira partícula livre (efeito); o resto segue a física da grade
-    if(pSpawn(x+.5,y+.5,pvx[i],pvy[i],m,T[i],life[i])<0)break; // mesmo momento que o choque deu
+    const p=pSpawn(x+.5,y+.5,pvx[i],pvy[i],m,T[i],life[i]);if(p<0)break; // mesmo momento que o choque deu
+    pS[p]=shade[i];pLat[p]=lat[i];pQ[p]=chg[i];
     setCell(i,AR,T[i]);
   }
   const ns=Math.min(400,20+muBN*4+(muBW*80|0)); // faíscas
@@ -185,6 +210,12 @@ function muStep(){
   embP=nF?Math.min(.002,EMB_MAX/nF):.002; // brasas espalhadas por todo o fogo (sem viés de varredura)
 }
 function muReset(){MS[0]=0;muBQ=-1;MS[1]=1;}
+// partículas em voo no desfazer e no arquivo salvo (lista simples, vai em JSON)
+const PF=[pX,pY,pVX,pVY,pT,pM,pL,pS,pLat,pQ];
+function muGet(){const n=MS[0];return PF.map(a=>Array.from(a.subarray(0,n)));}
+function muSet(o){muReset();if(!Array.isArray(o)||o.length!==PF.length)return;
+  const n=Math.min(PMAX,o[0].length);PF.forEach((a,q)=>{for(let k=0;k<n;k++)a[k]=o[q][k];});
+  for(let k=0;k<n;k++)if(pM[k]>=NM)pM[k]=FOGO;MS[0]=n;}
 // setCell de criatura/pólvora/metano reacende o passo (pintura)
 {const sc=setCell;self.setCell=function(i,m,t){sc(i,m,t);if(m===POLVORA||m===METANO||m===FOGO||CRIT[m])MS[1]=1;};}
 // ---- render: partículas e brilho dos vagalumes ----
@@ -267,5 +298,5 @@ PRESETS.caverna=function(){
 };
 function vnoiseRow(sd,x){const sc=37,ix=(x/sc)|0,t=x/sc-ix,h=k=>{let v=Math.imul((k+sd)|0,2654435761);v^=v>>>15;v=Math.imul(v,2246822519);v^=v>>>13;return (v>>>0)/4294967296;};
   const a=h(ix),b=h(ix+1),s=t*t*(3-2*t);return a+(b-a)*s;}
-Object.assign(self,{muStep,muRender,muReset,muBlast});
+Object.assign(self,{muStep,muRender,muReset,muBlast,muGet,muSet});
 })();

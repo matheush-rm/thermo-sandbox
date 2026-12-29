@@ -1658,9 +1658,9 @@ function updReadout(){
 // ================= histórico (desfazer/refazer) =================
 const snapArrs=()=>({homeA,mat,shade,life,T,tOld,pp,gd,lat,st,P,chg,ion,mxA,myA,Vf,ionL,rA,bu,dAcc,bod}); // P é trocado com Pn → pegar referência atual
 const UNDO_MAX=20,undoS=[],redoS=[];
-function snapshot(){const o={lid,storm,grav:gravGet(),mech:mechGet()},a=snapArrs();for(const k in a)o[k]=a[k].slice();return o;}
+function snapshot(){const o={lid,storm,grav:gravGet(),mech:mechGet(),mu:muGet()},a=snapArrs();for(const k in a)o[k]=a[k].slice();return o;}
 function restore(sn){tkClear();vAny=1;fxAny=1;if(typeof timeReset==='function')timeReset();const a=snapArrs();for(const k in a)a[k].set(sn[k]);
-  lid=sn.lid;updLidBtn();setStorm(sn.storm);gravSet(sn.grav);mechSet(sn.mech);IxC.fill(0);IyC.fill(0);coilClear();airReset();radReset();updHist();}
+  lid=sn.lid;updLidBtn();setStorm(sn.storm);gravSet(sn.grav);mechSet(sn.mech);muSet(sn.mu);IxC.fill(0);IyC.fill(0);coilClear();airReset();radReset();updHist();}
 function pushUndo(){undoS.push(snapshot());if(undoS.length>UNDO_MAX)undoS.shift();redoS.length=0;updHist();}
 function undo(){if(!undoS.length)return;redoS.push(snapshot());restore(undoS.pop());}
 function redo(){if(!redoS.length)return;undoS.push(snapshot());restore(redoS.pop());}
@@ -1676,7 +1676,7 @@ async function saveScene(){
   const a=snapArrs(),meta=[],bufs=[];
   for(const k in a){meta.push([k,a[k].constructor.name,a[k].length]);bufs.push(a[k].slice());} // cópia: Blob não aceita views de SharedArrayBuffer
   const set={};for(const id of SLIDERS)set[id]=+document.getElementById(id).value;
-  const hdr=new TextEncoder().encode(JSON.stringify({app:'camara',v:1,W,H,lid,storm,magDir,view,set,meta,air:airOn,blast:blastOn,grav:gravGet(),mech:mechGet()}));
+  const hdr=new TextEncoder().encode(JSON.stringify({app:'camara',v:1,W,H,lid,storm,magDir,view,set,meta,air:airOn,blast:blastOn,grav:gravGet(),mech:mechGet(),mu:muGet()}));
   const raw=new Blob([new Uint32Array([hdr.length]),hdr,...bufs]);
   const gz=await new Response(raw.stream().pipeThrough(new CompressionStream('gzip'))).blob();
   download(gz,'camara-'+stampName()+'.camara');
@@ -1693,7 +1693,7 @@ async function loadScene(file){
     for(const [k,ty,len] of h.meta){const C=TY[ty],nb=len*C.BYTES_PER_ELEMENT;if(!a[k]||len!==N)throw new Error('campo '+k);
       a[k].set(new C(buf.slice(off,off+nb)));off+=nb;}
     for(let i=0;i<N;i++)if(mat[i]>=NM)mat[i]=AR;
-    if(!h.meta.some(x=>x[0]==='bod'))bod.fill(0);mechSet(h.mech);
+    if(!h.meta.some(x=>x[0]==='bod'))bod.fill(0);mechSet(h.mech);muSet(h.mu);
     for(const id in h.set){const el=document.getElementById(id);if(el){el.value=h.set[id];el.oninput();}}
     lid=!!h.lid;updLidBtn();setStorm(!!h.storm);setView(h.view|0);setAir(h.air!==false);setBlast(h.blast!==false);airReset();radReset();gravSet(h.grav);
     magDir=h.magDir|0;poleEl.querySelectorAll('button').forEach(x=>x.classList.toggle('on',+x.dataset.d===magDir));
